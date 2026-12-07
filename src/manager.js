@@ -141,6 +141,10 @@ export const Manager = class Manager {
     }
 
     activateSelectedWindow(win) {
+        if (win.minimized) {
+            Main.wm.skipNextEffect(win.get_compositor_private());
+            win.unminimize();
+        }
         Main.activateWindow(win, global.get_current_time());
     }
 

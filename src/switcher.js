@@ -1099,8 +1099,7 @@ export class Switcher {
             preview.remove_highlight();
         }
         let win = this._windows[this._currentIndex];
-        if (win) {
-            this._manager.activateSelectedWindow(win);
+        if (win) {      
             if (reset_current_window_title) this._updateWindowTitle();
         }
         if (this._parent) {
@@ -1147,8 +1146,13 @@ export class Switcher {
     _onPreviewAnimationComplete() {
         this._numPreviewsComplete += 1;
         if (this._previews !== null && this._numPreviewsComplete >= this._previews.length) {
-            if (this._parent === null)
+            if (this._parent === null) {
+                const win = this._windows[this._currentIndex];
+                if (win) {
+                    this._manager.activateSelectedWindow(win);
+                }
                 this.destroy();
+            }
         }
     }
 
@@ -1293,7 +1297,7 @@ export class Switcher {
                         animation_time = this._settings.animation_time;
                     }
                     preview.removeIcon(animation_time);
-                    if (!metaWin.minimized && metaWin.get_workspace() === currentWorkspace) {
+                    if ((!metaWin.minimized || i === this._currentIndex) && metaWin.get_workspace() === currentWorkspace) {
                         let rect = metaWin.get_buffer_rect();
                         this._manager.platform.tween(preview, {
                             x: rect.x - this.actor.x,
