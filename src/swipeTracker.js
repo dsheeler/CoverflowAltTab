@@ -629,16 +629,22 @@ export const SwipeTracker = GObject.registerClass({
     }
 
     _findClosestPoint(pos) {
-        const distances = this._snapPoints.map(x => Math.abs(x - pos));
+        const distances = this._snapPoints.map(x => {
+            if (x === 0) 
+                return Math.min(Math.abs(this._snapPoints.length - pos), Math.abs(x -pos)); 
+            else 
+                return Math.abs(x - pos)});
         const min = Math.min(...distances);
         return distances.indexOf(min);
     }
 
     _findNextPoint(pos) {
+        pos = Math.max(0, Math.min(pos, this._snapPoints.length - 1));
         return this._snapPoints.findIndex(p => p >= pos);
     }
 
     _findPreviousPoint(pos) {
+        pos = Math.max(0, Math.min(pos, this._snapPoints.length - 1));
         const index =
             this._snapPoints.findLastIndex(p => p <= pos);
         if (index !== -1)
