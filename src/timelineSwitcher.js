@@ -89,10 +89,8 @@ export class TimelineSwitcher extends Switcher {
 
             preview.scale = scale;
 
-            preview.target_x = //findUpperLeftFromCenter(preview.width * preview.scale,
-                this._previewsCenterPosition.x//);
-            preview.target_y = //findUpperLeftFromCenter(preview.height,
-                this._previewsCenterPosition.y//);
+            preview.target_x = this._previewsCenterPosition.x;
+            preview.target_y = this._previewsCenterPosition.y;
 
             preview.set_pivot_point_placement(Placement.TOP_LEFT);
 
@@ -161,9 +159,7 @@ export class TimelineSwitcher extends Switcher {
             animation_time = this._getRandomTime();
             const distance = (this._currentIndex > i) ? this._previews.length - this._currentIndex + i : i - this._currentIndex;
             const offset = this._settings.timeline_preview_scale_with_distance? Math.sqrt(distance) : distance;
-
             if (distance === this._previews.length - 1 && direction > 0) {
-                preview.__looping = true;
                 animation_time = this._settings.animation_time;
                 preview.makeTopLayer(this.previewActor);
                 for (let p of this._previews) {
