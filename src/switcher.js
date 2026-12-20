@@ -233,6 +233,7 @@ export class Switcher {
         // In isolation mode, off-monitor actors remain visible and untouched.
         if (this._parent === null) {
             let currentWorkspace = this._manager.workspace_manager.get_active_workspace();
+            this._hiddenWindowActors = [];
             for (let child of global.window_group.get_children()) {
                 if (child !== global.window_group.get_first_child()
                     && typeof child.get_meta_window === "function"
@@ -284,7 +285,7 @@ export class Switcher {
             }
         }
 
-        this._getSwitcherBackgroundColor();
+        this._getBackgroundColor();
     }
 
     _gestureBegin(tracker) {
@@ -608,20 +609,18 @@ export class Switcher {
         this._updateWindowTitle();
     }
 
-    _getSwitcherBackgroundColor() {
-        if (this._backgroundColor === null) {
-            let widgetClass = this._manager.platform.getWidgetClass();
-            let parent = new widgetClass({ visible: false, reactive: false, style_class: 'switcher-list'});
-            let actor = new widgetClass({ visible: false, reactive: false, style_class: 'item-box' });
-            parent.add_child(actor);
-            actor.add_style_pseudo_class('selected');
-            Main.uiGroup.add_child(parent);
-            this._backgroundColor = actor.get_theme_node().get_background_color();
-            Main.uiGroup.remove_child(parent);
-            let color = new GLib.Variant("(ddd)", [this._backgroundColor.red/255, this._backgroundColor.green/255, this._backgroundColor.blue/255]);
-            this._manager.platform._extensionSettings.set_value("switcher-background-color", color);
-        }
-        return this._backgroundColor;
+    _getBackgroundColor() {
+        let widgetClass = this._manager.platform.getWidgetClass();
+        let parent = new widgetClass({ visible: false, reactive: false, style_class: 'switcher-list'});
+        let actor = new widgetClass({ visible: false, reactive: false, style_class: 'item-box' });
+        parent.add_child(actor);
+        actor.add_style_pseudo_class('selected');
+        Main.uiGroup.add_child(parent);
+        const backgroundColor = actor.get_theme_node().get_background_color();
+        Main.uiGroup.remove_child(parent);
+        let color = new GLib.Variant("(ddd)", [backgroundColor.red/255, backgroundColor.green/255, backgroundColor.blue/255]);
+        this._manager.platform._extensionSettings.set_value("switcher-background-color", color);
+        return [backgroundColor.red/255, backgroundColor.green/255, backgroundColor.blue/255];
     }
 
     _updateActiveMonitor() {
@@ -1048,41 +1047,47 @@ export class Switcher {
             this._logger.debug('window already removed.')
             return;
         }
-        if (this._windows.length === 1)
-            this._activateWithoutSelection();
-        else {
-            let preview = this._previews[idx];
-            preview._destoying = true;
-            preview.removeIcon(0);
+    
+        const preview = this._previews[idx];
+        const windowActor = window.get_compositor_private();
+        const hiddenWindowActorIndex = this._hiddenWindowActors.indexOf(windowActor);
+        const title = this._windowTitles[idx];
+        const icon = this._windowIconBoxes[idx];
 
-            let title = this._windowTitles[idx];
-            let icon = this._windowIconBoxes[idx];
-            this._windows.splice(idx, 1);
-            this._previews.splice(idx, 1);
-            this._allPreviews.splice(this._allPreviews.indexOf(preview), 1);
-            this._windowTitles.splice(idx, 1);
-            this._windowIconBoxes.splice(idx, 1);
-            this._destroyingPreview = preview;
+        preview.startDestroying();
+        windowActor.connect('destroy', () => {
+            preview.destroy();
+        });
 
-            preview.remove_highlight();
-            this._animateClosedWindowTitle(title, this._settings.animation_time);
-            this._animateClosedIcon(icon, this._settings.animation_time);
-            //icon.destroy();
-           //window = null;
-            if (idx >= this._currentIndex) {
-                if (this._currentIndex === this._windows.length) {
-                    this._currentIndex = this._currentIndex - 1;
-                }
-            } else {
+        this._windows.splice(idx, 1);
+        this._previews.splice(idx, 1);
+        this._allPreviews.splice(this._allPreviews.indexOf(preview), 1);
+        if (hiddenWindowActorIndex !== -1) {
+            this._hiddenWindowActors.splice(hiddenWindowActorIndex, 1);
+        }
+        this._windowTitles.splice(idx, 1);
+        this._windowIconBoxes.splice(idx, 1);
+        this._destroyingPreview = preview;
+        this._animateClosedWindowTitle(title, this._settings.animation_time);
+        this._animateClosedIcon(icon, this._settings.animation_time);
+        if (idx >= this._currentIndex) {
+            if (this._currentIndex === this._windows.length) {
                 this._currentIndex = this._currentIndex - 1;
             }
-            this._updatePreviews(false, 0);
-            if (this._destroyingPreview) {
-                this.previewActor.set_child_above_sibling(this._destroyingPreview, null);
-            }
-            this._updateWindowTitle();
+        } else {
+            this._currentIndex = this._currentIndex - 1;
         }
-        return;
+        this._updatePreviews(false, 0);
+        if (this._destroyingPreview) {
+            this.previewActor.set_child_above_sibling(this._destroyingPreview, null);
+        
+        }
+        if (this._windows.length !== 0) {
+            this._updateWindowTitle();
+        } else {
+            this._activateWithoutSelection();
+        }
+        return; 
     }
 
     _activateWithoutSelection() {
@@ -1137,6 +1142,7 @@ export class Switcher {
             }
         }
         this.animateClosed(CloseReason.ACTIVATE_SELECTED);
+        this._activateWithoutSelection();
     }
 
     _getRandomArbitrary(min, max) {
@@ -1216,19 +1222,18 @@ export class Switcher {
 
         if (this._parent === null) this._manager.platform.removeBackground();
         if (this._parent === null) {
-            let currentWorkspace = this._manager.workspace_manager.get_active_workspace();
-            for (let child of global.window_group.get_children()) {
-                if (typeof child.get_meta_window === "function") {
-                    let metaWin = child.get_meta_window();
-                    // Only re-show windows that belong to the current workspace.
-                    // Re-showing windows from other workspaces is what left them
-                    // ghosting on the current workspace after a switch.
-                    if (!metaWin.minimized && metaWin.get_workspace() === currentWorkspace) {
-                        child.show();
+            for (let child of this._hiddenWindowActors) {
+                if (child) {
+                    if (typeof child.get_meta_window === "function") {
+                        let metaWin = child.get_meta_window();
+                        if (metaWin !== null && !metaWin.minimized) {
+                            child.show();
+                        }
                     }
                 }
             }
         }
+        this._hiddenWindowActors = null;
 
         this._disablePerspectiveCorrection();
         Main.uiGroup.remove_child(this.actor);
@@ -1292,7 +1297,7 @@ export class Switcher {
             }
             this._removeBackgroundEffects();
 
-            if (this._parent === null) this._manager.platform.lightenBackground();
+            if (this._parent === null) this._manager.platform.lightenBackground(this);
 
             // preview windows
             let currentWorkspace = this._manager.workspace_manager.get_active_workspace();
@@ -1410,8 +1415,6 @@ export class Switcher {
                 }
                 let monitor = this._updateActiveMonitor();
                 this._manager.platform.tween(this.actor, {
-                    x: monitor.x,
-                    y: monitor.y,
                     scale_x: 0,
                     scale_y: 0,
                     scale_z: 0,

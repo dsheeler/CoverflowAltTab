@@ -618,7 +618,7 @@ export class PlatformGnomeShell extends AbstractPlatform {
         });
     }
 
-    lightenBackground() {
+    lightenBackground(switcher) {
         this._setDashToDockVisibility(SwitcherVisibility.HIDING);
         if (this._settings.hide_panel) {
             this.showPanels(this._settings.animation_time);
@@ -626,9 +626,15 @@ export class PlatformGnomeShell extends AbstractPlatform {
 
         this.tween(this._backgroundGroup, {
             opacity: 0,
-            time: this._settings.animation_time,
+            time: this._settings.animation_time * 1.05,
             transition: 'easeInOutQuint',
-            onComplete: () => this._setDashToDockVisibility(SwitcherVisibility.HIDDEN),
+            onComplete: () => {
+                this._setDashToDockVisibility(SwitcherVisibility.HIDDEN);
+                if (!switcher.isDestroyed()) {
+                    this._logger.debug("lightenBackground: destroying switcher");
+                    switcher.destroy();
+                }
+            },
         });
         this.tween(this._backgroundShade, {
             time: this._settings.animation_time * 0.95,
