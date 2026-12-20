@@ -605,15 +605,6 @@ export class PlatformGnomeShell extends AbstractPlatform {
             this.hidePanels();
         }
 
-        // hide gnome-shell legacy tray
-        try {
-            if (Main.legacyTray) {
-                Main.legacyTray.actor.hide();
-            }
-        } catch (e) {
-            // ignore missing legacy tray
-            this._logger.error(e);
-        }
         this._backgroundGroup.show();
         this.tween(this._backgroundGroup, {
             opacity: 255,
