@@ -38,6 +38,7 @@ import {__ABSTRACT_METHOD__} from './lib.js';
 const INITIAL_DELAY_TIMEOUT = 150;
 const ICON_SIZE = 64;
 const ICON_TITLE_SPACING = 10;
+const IN_BOUNDS_TRANSITION = 'easeOutQuad';
 
 let CloseReason = class CloseReason {}
 CloseReason.ACTIVATE_SELECTED = 1;
@@ -92,6 +93,7 @@ export class Switcher {
         this._lastButtonPressPositionX = -1;
         this._lastButtonPressPositionY = -1;
         this._qPressed = false;
+        this._inBoundsTransition = IN_BOUNDS_TRANSITION;
 
         this._logger.log(`Creating Switcher`);
         this._logger.increaseIndent();
@@ -423,7 +425,7 @@ export class Switcher {
                         scale_z: 0,
                         opacity: 0,
                         time: this._getRandomTime(),
-                        transition: 'easeInOutQuint',
+                        transition: this._inBoundsTransition,
                     });
                 } else {
                     preview.opacity = 0;
@@ -517,10 +519,16 @@ export class Switcher {
                 scale_y: scale,
                 scale_z: scale,
                 opacity: 255,
+                time: this.gestureInProgress ? 0 : this._settings.animation_time,
+                transition: this._inBoundsTransition,
+            });
+
+            this._manager.platform.tween(this.previewActor, {
                 x: x,
                 time: this.gestureInProgress ? 0 : this._settings.animation_time,
-                transition: 'easeInOutQuint',
+                transition: 'userChoice',
             });
+
             for (let switcher of this._subSwitchers.values()) {
                 if (switcher !== this._toSubSwitcher && switcher !== this._fromSubSwitcher) {
                     this._manager.platform.tween(switcher.previewActor, {
@@ -529,7 +537,7 @@ export class Switcher {
                         scale_z: 0,
                         opacity: 0,
                         time: this._settings.animation_time,
-                        transition: 'easeInOutQuint',
+                        transition: this._inBoundsTransition,
                     });
                 }
             }
@@ -540,7 +548,7 @@ export class Switcher {
                     scale_z: this.gestureInProgress ? progress : 1,
                     opacity: this.gestureInProgress ? 255 * progress : 255,
                     time: this.gestureInProgress ? 0 : this._settings.animation_time,
-                    transition: 'easeInOutQuint',
+                    transition: this._inBoundsTransition,
                 });
             }
             if (this._fromSubSwitcher !== null && !this._fromSubSwitcher._animatingClosed) {
@@ -550,7 +558,7 @@ export class Switcher {
                     scale_z: this.gestureInProgress ? 1-progress : 0,
                     opacity: this.gestureInProgress ? 255 * (1 - progress) : 0,
                     time: this.gestureInProgress ? 0 : this._settings.animation_time,
-                    transition: 'easeInOutQuint',
+                    transition: this._inBoundsTransition,
                     onComplete: () => {
                         if (!this.gestureInProgress) this._fromSubSwitcher.actor.hide();
                     },
@@ -650,7 +658,6 @@ export class Switcher {
     }
 
     _getWindowTitle(index) {
-
         let overlay_icon_size = this._settings.overlay_icon_size;
         let window_title = new St.Label({
             style_class: 'switcher-list',
@@ -659,7 +666,6 @@ export class Switcher {
             scale_x: this._iconScaleUpDown ? 0 : 1,
             scale_y: this._iconScaleUpDown ? 0 : 1,
         });
-
         this.previewActor.add_child(window_title);
         let app_icon_size;
         let label_offset;
@@ -678,10 +684,8 @@ export class Switcher {
         window_title.x = cx - (window_title.width - label_offset) / 2;
         window_title.y = cy - Math.round(window_title.get_height() / 2);
         this._windowTitles[index] = window_title;
-
         let app = this._tracker.get_window_app(this._windows[index]);
         let icon = app ? app.create_icon_texture(app_icon_size) : null;
-
         if (!icon) {
             icon = new St.Icon({
                 icon_name: 'applications-other',
@@ -692,7 +696,6 @@ export class Switcher {
         if (this._settings.icon_has_shadow) {
             icon.add_style_class_name("icon-dropshadow");
         }
-
         let application_icon_box;
         if (this._settings.icon_style === "Classic") {
             application_icon_box = new St.Bin({
@@ -718,9 +721,6 @@ export class Switcher {
                 y: (this.actor.height - 1) / 2 + this._settings.offset,
             });
         }
-
-        //this.previewActor.add_child(icon);
-
         this.previewActor.add_child(application_icon_box);
         application_icon_box.set_child(icon);
         this._windowIconBoxes[index] = application_icon_box;
@@ -740,7 +740,7 @@ export class Switcher {
                     this._manager.platform.tween(window_title, {
                         opacity: 0,
                         time: this._settings.animation_time,
-                        transition: 'easeInOutQuint',
+                        transition: this._inBoundsTransition,
                     });
                 }
             }
@@ -752,13 +752,14 @@ export class Switcher {
                         scale_x: 0,
                         scale_y: 0,
                         time: this._settings.animation_time,
-                        transition: 'easeInOutQuint',
+                        transition: this._inBoundsTransition,
                     });
                 }
             }
         }
         /*Icons*/
-        for (let icon_box of this._windowIconBoxes) {
+        for (let [i, icon_box] of this._windowIconBoxes.entries()) {
+            if (i === idx_low || i === idx_high) continue;
             if (this._iconScaleUpDown) {
                 let tx = icon_box.get_transition('scale-x');
                 if (!tx || tx.get_interval().peek_final_value() !== 0) {
@@ -767,7 +768,7 @@ export class Switcher {
                         scale_x: 0,
                         scale_y: 0,
                         time: this._settings.animation_time,
-                        transition: 'easeInOutQuint',
+                        transition: this._inBoundsTransition,
                     });
                 }
             }
@@ -777,7 +778,7 @@ export class Switcher {
                     this._manager.platform.tween(icon_box, {
                         opacity: 0,
                         time: this._settings.animation_time,
-                        transition: 'easeInOutQuint',
+                        transition: this._inBoundsTransition,
                     });
                 }
             }
@@ -785,48 +786,56 @@ export class Switcher {
 
         if (idx_low === idx_high) {
             let window_title = this._windowTitles[this._currentIndex];
-            window_title.set_pivot_point(0.5, 0.5);
-            let t = window_title.get_transition('opacity');
-            if (!t || t.get_interval().peek_final_value() !== 255) {
-                this._manager.platform.tween(window_title, {
-                    opacity: 255,
-                    scale_x: 1,
-                    scale_y: 1,
-                    time: this._settings.animation_time,
-                    transition: 'easeInOutQuint',
-                });
+            if (window_title) {
+                window_title.set_pivot_point(0.5, 0.5);
+                let t = window_title.get_transition('opacity');
+                if (!t || t.get_interval().peek_final_value() !== 255) {
+                    this._manager.platform.tween(window_title, {
+                        opacity: 255,
+                        time: this._settings.animation_time,
+                        transition: this._inBoundsTransition,
+                    });
+                }
+                t = window_title.get_transition('scale-x');
+                if (!t || t.get_interval().peek_final_value() !== 1) {
+                    this._manager.platform.tween(window_title, {
+                        scale_x: 1,
+                        scale_y: 1,
+                        time: this._settings.animation_time,
+                        transition: this._inBoundsTransition,
+                    });
+                }
             }
             if (this._settings.icon_style !== "Attached") {
                 let icon_box = this._windowIconBoxes[this._currentIndex];
-
-                if (this._iconScaleUpDown) {
-                    const scale = this._settings.icon_style === "Classic" ? 1 : app_icon_size;
-                    icon_box.set_pivot_point(0.5, 0.5);
-                    let tx = icon_box.get_transition('scale-x');
-                    if (!tx || tx.get_interval().peek_final_value() !== 1) {
-                        this._manager.platform.tween(icon_box, {
-                            scale_x: scale,
-                            scale_y: scale,
-                            time: this._settings.animation_time,
-                            transition: 'easeInOutQuint',
-                        });
+                if (icon_box) {
+                    if (this._iconScaleUpDown) {
+                        const scale = this._settings.icon_style === "Classic" ? 1 : app_icon_size;
+                        icon_box.set_pivot_point(0.5, 0.5);
+                        let tx = icon_box.get_transition('scale-x');
+                        if (!tx || tx.get_interval().peek_final_value() !== 1) {
+                            this._manager.platform.tween(icon_box, {
+                                scale_x: scale,
+                                scale_y: scale,
+                                time: this._settings.animation_time,
+                                transition: this._inBoundsTransition,
+                            });
+                        }
                     }
-                }
-                if (this._iconFadeInOut) {
-                    // eslint-disable-next-line no-shadow
-                    let t = icon_box.get_transition('opacity');
-                    if (!t || t.get_interval().peek_final_value() !== 255) {
-                        this._manager.platform.tween(icon_box, {
-                            opacity: 255,
-                            time: this._settings.animation_time,
-                            transition: 'easeInOutQuint',
-                        });
+                    if (this._iconFadeInOut) {
+                        // eslint-disable-next-line no-shadow
+                        let t = icon_box.get_transition('opacity');
+                        if (!t || t.get_interval().peek_final_value() !== 255) {
+                            this._manager.platform.tween(icon_box, {
+                                opacity: 255,
+                                time: this._settings.animation_time,
+                                transition: this._inBoundsTransition,
+                            });
+                        }
                     }
                 }
             }
         } else {
-
-
             let window_title_low = this._windowTitles[idx_low];
             let window_title_high = this._windowTitles[idx_high];
 
@@ -1233,7 +1242,7 @@ export class Switcher {
             this._manager.platform.tween(window_title, {
                 opacity: 0,
                 time: time,
-                transition: 'easeInOutQuint',
+                transition: this._inBoundsTransition,
             });
         }
         if (this._iconScaleUpDown) {
@@ -1242,7 +1251,7 @@ export class Switcher {
                 scale_x: 0,
                 scale_y: 0,
                 time: time,
-                transition: 'easeInOutQuint',
+                transition: this._inBoundsTransition,
             });
         }
     }
@@ -1254,14 +1263,14 @@ export class Switcher {
                 scale_x: 0,
                 scale_y: 0,
                 time: time,
-                transition: 'easeInOutQuint',
+                transition: this._inBoundsTransition,
             });
         }
         if (this._iconFadeInOut) {
             this._manager.platform.tween(icon_box, {
                 opacity: 0,
                 time: time,
-                transition: 'easeInOutQuint',
+                transition: this._inBoundsTransition,
             });
         }
     }
@@ -1270,7 +1279,6 @@ export class Switcher {
     animateClosed(reason=CloseReason.ACTIVATE_SELECTED) {
         if (this._animatingClosed) return;
         this._animatingClosed = true;
-        let transition = 'userChoice';
         if (this._parent) {
             this._ungrabModal();
         }
@@ -1303,14 +1311,18 @@ export class Switcher {
                             x: rect.x - this.actor.x,
                             y: rect.y - this.actor.y,
                             translation_x: 0,
+                            rotation_angle_y: 0.0,
+                            onComplete: this._onPreviewAnimationComplete.bind(this),
+                            time: animation_time,
+                            transition: 'userChoice',
+                        });
+                        this._manager.platform.tween(preview, {
                             scale_x: 1,
                             scale_y: 1,
                             scale_z: 1,
                             opacity: 255,
-                            rotation_angle_y: 0.0,
-                            onComplete: this._onPreviewAnimationComplete.bind(this),
                             time: animation_time,
-                            transition: transition,
+                            transition: this._inBoundsTransition
                         });
                     } else {
                         let monitor = Main.layoutManager.monitors[preview.metaWin.get_monitor()];
@@ -1324,15 +1336,15 @@ export class Switcher {
                             rotation_angle_y: 0.0,
                             onComplete: this._onPreviewAnimationComplete.bind(this),
                             time: animation_time,
-                            transition: transition,
+                            transition: 'userChoice',
                         });
                         this._manager.platform.tween(preview, {
                             scale_x: 0,
                             scale_y: 0,
                             scale_z: 0,
                             opacity: 0,
-                            time: 0.95 * animation_time,
-                            transition: 'easeInOutQuint'
+                            time: animation_time,
+                            transition: this._inBoundsTransition
                         });
                     }
                 }
@@ -1362,8 +1374,8 @@ export class Switcher {
                             scale_y: 1,
                             scale_z: 1,
                             opacity: 255,
-                            time: 0.5 * atime,
-                            transition: 'easeInOutQuint',
+                            time: atime,
+                            transition: this._inBoundsTransition,
                         });
                     }
                 }
@@ -1402,9 +1414,15 @@ export class Switcher {
                     scale_y: 0,
                     scale_z: 0,
                     opacity: 0,
-                    time: 0.99*this._settings.animation_time,
-                    transition: 'easeInOutQuint',
+                    time: this._settings.animation_time,
+                    transition: this._inBoundsTransition,
                     onComplete: this.destroy.bind(this),
+                });
+                this._manager.platform.tween(this.actor, {
+                    x: monitor.x,
+                    y: monitor.y,
+                    time: this._settings.animation_time,
+                    transition: 'userChoice',
                 });
             }
         } else {

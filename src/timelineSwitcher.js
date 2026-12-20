@@ -137,13 +137,13 @@ export class TimelineSwitcher extends Switcher {
                 scale_y: preview.scale,
                 scale_z: preview.scale,
                 time: animation_time / 2,
-                transition: TRANSITION_TYPE,
+                transition: 'userChoice',
                 rotation_angle_y: this._settings.timeline_preview_tilt_angle,
             });
             this._manager.platform.tween(preview, {
                 opacity: ALPHA * 255,
                 time: animation_time / 2,
-                transition: IN_BOUNDS_TRANSITION_TYPE,
+                transition: this._inBoundsTransition,
                 onComplete: () => {
                     preview.set_reactive(true);
                 }
@@ -171,7 +171,7 @@ export class TimelineSwitcher extends Switcher {
                     x: preview.target_x + PREVIEW_OFFSET_X,
                     y: preview.target_y + PREVIEW_OFFSET_Y,
                     time: animation_time / 2,
-                    transition: TRANSITION_TYPE,
+                    transition: 'userChoice',
                     rotation_angle_y: this._settings.timeline_preview_tilt_angle,
                     onCompleteParams: [preview, distance, animation_time],
                     onComplete: this._onFadeForwardComplete,
@@ -183,20 +183,21 @@ export class TimelineSwitcher extends Switcher {
                     scale_y: scale,
                     scale_z: scale,
                     time: animation_time / 2,
-                    transition: IN_BOUNDS_TRANSITION_TYPE,
+                    transition: this._inBoundsTransition,
                 });
             } else if (distance === 0 && direction < 0) {
                 preview.__looping = true;
                 animation_time = this._settings.animation_time;
                 let scale = this._getScaleAtDistance(preview, this._previews.length);
                 const left_offset = this._settings.timeline_preview_scale_with_distance ? Math.sqrt(this._previews.length) : this._previews.length;
-
-                preview.make_bottom_layer(this.previewActor);
+                let x = preview.target_x - left_offset * PREVIEW_OFFSET_X;
+                let y = preview.target_y - left_offset * PREVIEW_OFFSET_Y;
+                preview.makeBottomLayer(this.previewActor);
                 this._manager.platform.tween(preview, {
                     time: animation_time / 2,
-                    x: preview.target_x - left_offset * PREVIEW_OFFSET_X,
-                    y: preview.target_y - left_offset * PREVIEW_OFFSET_Y,
-                    transition: TRANSITION_TYPE,
+                    x: x,
+                    y: y,
+                    transition: 'userChoice',
                     rotation_angle_y: this._settings.timeline_preview_tilt_angle,
                     onCompleteParams: [preview, distance, animation_time],
                     onComplete: this._onFadeBackwardsComplete,
@@ -204,7 +205,7 @@ export class TimelineSwitcher extends Switcher {
                 });
                 this._manager.platform.tween(preview, {
                     time: animation_time / 2,
-                    transition: IN_BOUNDS_TRANSITION_TYPE,
+                    transition: this._inBoundsTransition,
                     scale_x: scale,
                     scale_y: scale,
                     opacity: 0,
@@ -215,18 +216,18 @@ export class TimelineSwitcher extends Switcher {
                     x: preview.target_x - offset * PREVIEW_OFFSET_X,
                     y: preview.target_y - offset * PREVIEW_OFFSET_Y,
                     scale_x: scale,
-                    scale_y: scale,
-                    scale_z: scale,
                     time: this.gestureInProgress ? 0 : animation_time,
                     rotation_angle_y: this._settings.timeline_preview_tilt_angle,
-                    transition: TRANSITION_TYPE,
+                    transition: 'userChoice',
                     onComplete: () => { preview.set_reactive(true); },
-
                 };
                 let opacitytweenparams = {
                     opacity: ALPHA * 255,
+                    scale_x: scale,
+                    scale_y: scale,
+                    scale_z: scale,
                     time: animation_time,
-                    transition: IN_BOUNDS_TRANSITION_TYPE,
+                    transition: this._inBoundsTransition,
                 };
                 if (preview.__looping || preview.__finalTween)
                     preview.__finalTween = [tweenparams, opacitytweenparams];
@@ -252,10 +253,7 @@ export class TimelineSwitcher extends Switcher {
             x: preview.target_x,
             y: preview.target_y,
             time: animation_time / 2,
-            transition: TRANSITION_TYPE,
-            onCompleteParams: [preview],
-            onComplete: this._onFinishMove,
-            onCompleteScope: this,
+            transition: 'userChoice',
         });
         this._manager.platform.tween(preview, {
             opacity: ALPHA * 255,
@@ -263,7 +261,7 @@ export class TimelineSwitcher extends Switcher {
             scale_y: preview.scale,
             scale_z: preview.scale,
             time: animation_time / 2,
-            transition: IN_BOUNDS_TRANSITION_TYPE,
+            transition: this._inBoundsTransition,
         });
     }
 
@@ -283,10 +281,7 @@ export class TimelineSwitcher extends Switcher {
             x: preview.target_x - end_offset * PREVIEW_OFFSET_X,
             y: preview.target_y - end_offset * PREVIEW_OFFSET_Y,
             time: animation_time / 2,
-            transition: TRANSITION_TYPE,
-            onCompleteParams: [preview],
-            onComplete: this._onFinishMove,
-            onCompleteScope: this,
+            transition: 'userChoice',
         });
         let scale_end = this._getScaleAtDistance(preview, distance);
         this._manager.platform.tween(preview, {
@@ -295,7 +290,7 @@ export class TimelineSwitcher extends Switcher {
             scale_y: scale_end,
             scale_z: scale_end,
             time: animation_time / 2,
-            transition: IN_BOUNDS_TRANSITION_TYPE,
+            transition: this._inBoundsTransition,
         });
     }
 

@@ -162,7 +162,7 @@ export class CoverflowSwitcher extends BaseSwitcher {
         let animation_time = this._settings.animation_time * 2 * (direction === Direction.TO_RIGHT ? ((index + 1) / this._previews.length) : (1 - index / this._previews.length));
         this._updatePreview(index, zeroIndexPreview, preview, index, false, animation_time);
         this._manager.platform.tween(preview, {
-            transition: 'easeInOutQuint',
+            transition: this._inBoundsTransition,
             opacity: ALPHA * 255,
             time: animation_time,
         });
@@ -181,14 +181,21 @@ export class CoverflowSwitcher extends BaseSwitcher {
         let tweenParams = {
             x: findUpperLeftFromCenter(preview.width, this._previewsCenterPosition.x),
             y: findUpperLeftFromCenter(preview.height, this._previewsCenterPosition.y),
-            scale_x: preview.scale,
-            scale_y: preview.scale,
-            scale_z: preview.scale,
             pivot_point: pivot_point,
             translation_x: 0,
             rotation_angle_y: 0,
             time: animation_time,
             transition: 'userChoice',
+        };
+
+        appendParams(tweenParams, extraParams);
+        this._manager.platform.tween(preview, tweenParams);
+        tweenParams = {
+            time: animation_time,
+            transition: this._inBoundsTransition,
+            scale_x: preview.scale,
+            scale_y: preview.scale,
+            scale_z: preview.scale,
         };
         appendParams(tweenParams, extraParams);
         this._manager.platform.tween(preview, tweenParams);
@@ -214,9 +221,6 @@ export class CoverflowSwitcher extends BaseSwitcher {
         let tweenParams = {
             x: findUpperLeftFromCenter(preview.width, this._previewsCenterPosition.x),
             y: findUpperLeftFromCenter(preview.height, this._previewsCenterPosition.y),
-            scale_x: scale,
-            scale_y: scale,
-            scale_z: scale,
             pivot_point: pivot_point,
         };
         const window_offset_width = this._settings.coverflow_window_offset_width;
@@ -229,6 +233,13 @@ export class CoverflowSwitcher extends BaseSwitcher {
         }
         appendParams(tweenParams, extraParams);
         this._manager.platform.tween(preview, tweenParams);
+        this._manager.platform.tween(preview, {
+            scale_x: scale,
+            scale_y: scale,
+            scale_z: scale,
+            time: tweenParams.time,
+            transition: this._inBoundsTransition,
+        });
     }
 
     _getPerspectiveCorrectionAngle(side) {
@@ -279,7 +290,7 @@ export class CoverflowSwitcher extends BaseSwitcher {
             this._manager.platform.tween(preview, {
                 opacity: ALPHA * 255,
                 time: this._settings.animation_time,
-                transition: 'easeOutQuad',
+                transition: this._inBoundsTransition,
                 onComplete: () => {
                     preview.set_reactive(true);
                 }
