@@ -296,7 +296,7 @@ export class CoverflowSwitcher extends BaseSwitcher {
                 }
             });
         }
-        if (zeroIndexPreview !== null) zeroIndexPreview.make_bottom_layer(this.previewActor);
+        if (zeroIndexPreview !== null) zeroIndexPreview.makeBottomLayer(this.previewActor);
         this._raiseIcons();
     }
 
@@ -309,30 +309,47 @@ export class CoverflowSwitcher extends BaseSwitcher {
         if (this._usingCarousel() && idx === 0) {
             zeroIndexPreview = preview;
         }
-        if (i === this._currentIndex) {
-            preview.make_top_layer(this.previewActor);
+        if (idx === pivot_index) {
+            preview.makeTopLayer(this.previewActor);
+            for (let p of this._previews) {
+                if (p._entered) {
+                    p.makeTopLayer(this.previewActor);
+                }
+            }
             if (!reorder_only) {
                 this._animatePreviewToMid(preview, this._settings.animation_time);
             }
         } else if (idx < pivot_index) {
-            preview.make_top_layer(this.previewActor);
+            preview.makeTopLayer(this.previewActor);
+            for (let p of this._previews) {
+                if (p._entered) {
+                    p.makeTopLayer(this.previewActor);
+                }
+            }
             if (!reorder_only) {
                 let final_angle = side_angle + this._getPerspectiveCorrectionAngle(0);
                 let progress = pivot_index - idx < 1 ? pivot_index - idx : 1;
                 let center_offset = (this._xOffsetLeft + this._xOffsetRight) / 2;
-                this._animatePreviewToSide(preview, idx, center_offset - preview.width / 2 - progress * (center_offset - preview.width / 2 - this._xOffsetLeft), {
+                let xOffset = center_offset - preview.width / 2 - progress * (center_offset - preview.width / 2 - this._xOffsetLeft)
+                this._animatePreviewToSide(preview, idx, xOffset, {
                     rotation_angle_y: progress * final_angle,
                     time: this.gestureInProgress ? 0 : animation_time,
                     transition: 'userChoice',
                 });
             }
-        } else /* i > this._currentIndex */ {
-            preview.make_bottom_layer(this.previewActor);
+        } else /* idx > pivot_index */ {
+            preview.makeBottomLayer(this.previewActor);
+            for (let p of this._previews) {
+                if (p._entered) {
+                    p.makeTopLayer(this.previewActor);
+                }
+            }
             if (!reorder_only) {
                 let final_angle = -side_angle + this._getPerspectiveCorrectionAngle(1);
                 let progress = idx - pivot_index < 1 ? idx - pivot_index : 1;
                 let center_offset = (this._xOffsetLeft + this._xOffsetRight) / 2;
-                this._animatePreviewToSide(preview, idx, center_offset + preview.width / 2 + progress * (this._xOffsetRight - center_offset - preview.width / 2), {
+                let xOffset = center_offset + preview.width / 2 + progress * (this._xOffsetRight - center_offset - preview.width / 2);
+                this._animatePreviewToSide(preview, idx, xOffset, {
                     rotation_angle_y: progress * final_angle,
                     time: this.gestureInProgress ? 0 : animation_time,
                     transition: 'userChoice',

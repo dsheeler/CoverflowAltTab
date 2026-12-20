@@ -44,28 +44,60 @@ const BASE_ICON_SIZE = 8192
 
 export const Preview = GObject.registerClass({
     GTypeName: "Preview",
-    Properties: {
-        'remove_icon_opacity': GObject.ParamSpec.double(
-            `remove_icon_opacity`,
-            `Revmove Icon Opacity`,
-            `Icon opacity when `,
-            GObject.ParamFlags.READWRITE,
-            0.0, 1.0,
-            1.0,
-        )
-    }
 }, class PreviewClass extends Clutter.Clone {
     constructor(window, switcher, ...args) {
         super(...args);
         this.metaWin = window;
         this.switcher = switcher;
         this._icon = null;
+        this._mouseOverIcon = null;
         this._highlight = null;
-        this._application_icon_box = null;
         this._flash = null;
+        this._highlightBox = null;
+        this._flashBox = null;
+        this._applicationIconBox = null;
+        this._mouseOverIconBox = null;
         this._entered = false;
         this._effectCounts = {};
         this._destroying = false;
+        this._iconSize = BASE_ICON_SIZE;
+
+        this._highlightBox = this.makePreviewBox();
+        this._flashBox = this.makePreviewBox();
+        this._applicationIconBox = this.makePreviewBox();
+        this._mouseOverIconBox = this.makePreviewBox();
+
+        this.switcher.previewActor.add_child(this._highlightBox);
+        this.switcher.previewActor.set_child_above_sibling(this._highlightBox, this);
+        this.switcher.previewActor.add_child(this._flashBox);
+        this.switcher.previewActor.set_child_above_sibling(this._flashBox, this._highlightBox);
+        this.switcher.previewActor.add_child(this._applicationIconBox);
+        this.switcher.previewActor.set_child_above_sibling(this._applicationIconBox, this._flashBox);
+        this.switcher.previewActor.add_child(this._mouseOverIconBox);
+        this.switcher.previewActor.set_child_above_sibling(this._mouseOverIconBox, this._applicationIconBox);
+    }
+
+    makePreviewBox() {
+        let box = new St.Bin({
+            reactive: false,
+        });
+        let constraint = Clutter.BindConstraint.new(this, Clutter.BindCoordinate.ALL, 0);
+        box.add_constraint(constraint);
+        this.bind_property('rotation_angle_y', box, 'rotation_angle_y',
+            GObject.BindingFlags.SYNC_CREATE);
+        this.bind_property('pivot_point', box, 'pivot_point',
+            GObject.BindingFlags.SYNC_CREATE);
+        this.bind_property('translation_x', box, 'translation_x',
+            GObject.BindingFlags.SYNC_CREATE);
+        this.bind_property('scale_x', box, 'scale_x',
+            GObject.BindingFlags.SYNC_CREATE);
+        this.bind_property('scale_y', box, 'scale_y',
+            GObject.BindingFlags.SYNC_CREATE);
+        this.bind_property('scale_z', box, 'scale_z',
+            GObject.BindingFlags.SYNC_CREATE);
+        this.bind_property('opacity', box, 'opacity',
+            GObject.BindingFlags.SYNC_CREATE);
+        return box;
     }
 
     /**
@@ -75,16 +107,20 @@ export const Preview = GObject.registerClass({
      * behaviour is undefined.
      * @return {void}
      */
-    make_top_layer(parent) {
+    makeTopLayer(parent) {
         if (this.raise_top) {
             this.raise_top()
-            if (this._highlight) this._highlight.raise_top();
-            if (this._application_icon_box) this._application_icon_box.raise_top();
+            this._highlightBox.raise_top();
+            this._flashBox.raise_top();
+            this._applicationIconBox.raise_top();
+            this._mouseOverIconBox.raise_top();
             this.switcher._raiseIcons();
         } else if (parent.set_child_above_sibling) {
             parent.set_child_above_sibling(this, null);
-            if (this._highlight) parent.set_child_above_sibling(this._highlight, null);
-            if (this._application_icon_box) parent.set_child_above_sibling(this._application_icon_box, null);
+            parent.set_child_above_sibling(this._highlightBox, this);
+            parent.set_child_above_sibling(this._flashBox, this._highlightBox);
+            parent.set_child_above_sibling(this._applicationIconBox, this._flashBox);
+            parent.set_child_above_sibling(this._mouseOverIconBox, this._applicationIconBox);
             this.switcher._raiseIcons();
         } else {
             // Don't throw anything here, it may cause unstabilities
@@ -99,15 +135,19 @@ export const Preview = GObject.registerClass({
      * behaviour is undefined.
      * @return {void}
      */
-    make_bottom_layer(parent) {
+    makeBottomLayer(parent) {
         if (this.lower_bottom) {
-            if (this._application_icon_box) this._application_icon_box.lower_bottom();
-            if (this._highlight) this._highlight.lower_bottom();
+            this._applicationIconBox.lower_bottom();
+            this._flashBox.lower_bottom();
+            this._highlightBox.lower_bottom();
+            this._mouseOverIconBox.lower_bottom();
             this.lower_bottom()
         } else if (parent.set_child_below_sibling) {
             parent.set_child_below_sibling(this, null);
-            if (this._highlight) parent.set_child_above_sibling(this._highlight, this);
-            if (this._application_icon_box) parent.set_child_above_sibling(this._application_icon_box, this);
+            parent.set_child_above_sibling(this._highlightBox, this);
+            parent.set_child_above_sibling(this._flashBox, this._highlightBox);
+            parent.set_child_above_sibling(this._applicationIconBox, this._flashBox);
+            parent.set_child_above_sibling(this._mouseOverIconBox, this._applicationIconBox);
         } else {
             // Don't throw anything here, it may cause unstabilities
             this.switcher._logger.error("No method found for making preview the bottom layer");
@@ -186,26 +226,49 @@ export const Preview = GObject.registerClass({
         }
     }
 
-    _pulse_highlight() {
-        if (this._highlight === null) return;
-        this._highlight.ease({
-            opacity: 255,
-            duration: 2000,
-            mode: Clutter.AnimationMode.EASE_IN_OUT_QUINT,
-            onComplete: () => {
-                this._highlight.ease({
-                    opacity: 80,
-                    duration: 1400,
-                    mode: Clutter.AnimationMode.EASE_IN_OUT_QUINT,
-                    onComplete: () => {
-                        this._pulse_highlight();
-                    },
-                });
-            },
-        });
+    _getHighlightStyle(alpha) {
+        let color = this.switcher._settings.highlight_use_theme_color ? this.switcher._getBackgroundColor() : this.switcher._settings.highlight_color;
+        let style =`background-color: rgba(${255*color[0]}, ${255*color[1]}, ${255*color[2]}, ${alpha})`;
+        return style;
     }
 
-    remove_highlight() {
+    addHighlight() {
+        if (this._highlight === null) {
+            this._highlight = new St.Bin({
+                opacity: 0,
+                width: this.width,
+                height: this.height,
+                x: 0,
+                y: 0,
+                reactive: false,
+            });
+            this._highlight.set_style(this._getHighlightStyle(0.666));
+            this._highlightBox.set_child(this._highlight);
+        }
+        if (this._flash === null) {
+            this._flash = new St.Bin({
+                width: this.width,
+                height: this.height,
+                opacity: 255,
+                reactive: false,
+                x: 0,
+                y: 0,
+            });
+            this._flash.set_style(this._getHighlightStyle(1));
+            this._flashBox.set_child(this._flash);
+            this._flash.ease({
+                opacity: 0,
+                duration: 500,
+                mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+                onComplete: () => {
+                    this._pulseHighlight();
+                }
+            });
+        }
+        this.switcher._raiseIcons();
+    }
+
+    removeHighlight() {
         if (this._highlight !== null) {
             this._highlight.ease({
                 opacity: 0,
@@ -225,137 +288,43 @@ export const Preview = GObject.registerClass({
         }
     }
 
-    _getHighlightStyle(alpha) {
-        let color = this.switcher._settings.highlight_use_theme_color ? this.switcher._settings.switcher_background_color : this.switcher._settings.highlight_color;
-        let style =`background-color: rgba(${255*color[0]}, ${255*color[1]}, ${255*color[2]}, ${alpha})`;
-        return style;
-    }
-
-    vfunc_enter_event(_crossingEvent) {
-        if (this.switcher._animatingClosed || this._entered === true) {
-            return Clutter.EVENT_PROPAGATE;
-        }
-        this._entered = true;
-        if (this.switcher._settings.raise_mouse_over) {
-            this.make_top_layer(this.switcher.previewActor);
-        }
-        if (this.switcher._settings.highlight_mouse_over && !this.switcher.gestureInProgress) {
-            if (this._highlight === null) {
-                    this._highlight = new St.Bin({
-                    opacity: 0,
-                    width: this.width,
-                    height: this.height,
-                    x: 0,
-                    y: 0,
-                    reactive: false,
-                });
-                this._highlight.set_style(this._getHighlightStyle(0.666));
-                let constraint = Clutter.BindConstraint.new(this, Clutter.BindCoordinate.ALL, 0);
-                this._highlight.add_constraint(constraint);
-
-                this.bind_property('rotation_angle_y', this._highlight, 'rotation_angle_y',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('pivot_point', this._highlight, 'pivot_point',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('translation_x', this._highlight, 'translation_x',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('scale_x', this._highlight, 'scale_x',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('scale_y', this._highlight, 'scale_y',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('scale_z', this._highlight, 'scale_z',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.switcher.previewActor.add_child(this._highlight);
-                this.switcher.previewActor.set_child_above_sibling(this._highlight, this);
-            }
-            if (this._flash === null) {
-                this._flash = new St.Bin({
-                    width: 1,
-                    height: 1,
-                    opacity: 255,
-                    reactive: false,
-                    x: 0,
-                    y: 0,
-                });
-                this._flash.set_style(this._getHighlightStyle(1));
-                let constraint = Clutter.BindConstraint.new(this, Clutter.BindCoordinate.ALL, 0);
-                this._flash.add_constraint(constraint);
-                this.bind_property('rotation_angle_y', this._flash, 'rotation_angle_y',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('pivot_point', this._flash, 'pivot_point',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('translation_x', this._flash, 'translation_x',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('scale_x', this._flash, 'scale_x',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('scale_y', this._flash, 'scale_y',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.bind_property('scale_z', this._flash, 'scale_z',
-                    GObject.BindingFlags.SYNC_CREATE);
-                this.switcher.previewActor.add_child(this._flash);
-                this.switcher.previewActor.set_child_above_sibling(this._flash, this._highlight);
-                if (this._application_icon_box !== null) {
-                    this.switcher.previewActor.set_child_above_sibling(this._application_icon_box,
-                        this._flash);
-                }
-                this._flash.ease({
-                    opacity: 0,
-                    duration: 500,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUINT,
+    _pulseHighlight() {
+        if (this._highlight === null) return;
+        this._highlight.ease({
+            opacity: 255,
+            duration: 2000,
+            mode: Clutter.AnimationMode.EASE_IN_OUT_QUINT,
+            onComplete: () => {
+                this._highlight.ease({
+                    opacity: 80,
+                    duration: 1400,
+                    mode: Clutter.AnimationMode.EASE_IN_OUT_QUINT,
                     onComplete: () => {
-                        this._pulse_highlight();
-                    }
+                        this._pulseHighlight();
+                    },
                 });
-            }
-        }
-        this.switcher._raiseIcons();
-        return Clutter.EVENT_PROPAGATE;
+            },
+        });
     }
-
+    
     addIcon() {
-        const icon_size = BASE_ICON_SIZE;
         const target_size = this.switcher._settings.overlay_icon_size;
         let shortest_side_length = Math.min(this.width, this.height)
-        let scale =  target_size / Math.min(shortest_side_length, icon_size) / this.scale;
+        let scale = target_size / Math.min(shortest_side_length, this._iconSize) / this.scale;
         if (this._icon === null) {
-            let app = this.switcher._tracker.get_window_app(this.metaWin);
-            this._icon = app ? app.create_icon_texture(icon_size) : null;
-
+            const app = this.switcher._tracker.get_window_app(this.metaWin);
+            this._icon = app ? app.create_icon_texture(this._iconSize) : null;
             if (this._icon === null) {
                 this._icon = new St.Icon({
                     icon_name: 'applications-other',
-                    icon_size: icon_size,
+                    icon_size: this._iconSize,
                 });
             }
 
-            this._application_icon_box = new St.Bin({
-                style_class: 'window-iconbox',
-                width: icon_size,
-                height: icon_size,
-                opacity: this.switcher._iconFadeInOut ? 0 : 255,
-            });
-
-            let constraint = Clutter.BindConstraint.new(this, Clutter.BindCoordinate.ALL, 0);
-            this._application_icon_box.add_constraint(constraint);
-            this._application_icon_box.set_child(this._icon);
-
+            this._applicationIconBox.set_child(this._icon);
             this._icon.set_pivot_point(0.5, 0.5);
             this._icon.set_scale(this.switcher._iconScaleUpDown ? 0 : scale, this.switcher._iconScaleUpDown ? 0 : scale);
             this._icon.opacity = 255 * this.switcher._settings.overlay_icon_opacity;
-
-            this.bind_property('rotation_angle_y', this._application_icon_box, 'rotation_angle_y',
-                GObject.BindingFlags.SYNC_CREATE);
-            this.bind_property('pivot_point', this._application_icon_box, 'pivot_point',
-                GObject.BindingFlags.SYNC_CREATE);
-            this.bind_property('translation_x', this._application_icon_box, 'translation_x',
-                GObject.BindingFlags.SYNC_CREATE);
-            this.bind_property('scale_x', this._application_icon_box, 'scale_x',
-                GObject.BindingFlags.SYNC_CREATE);
-            this.bind_property('scale_y', this._application_icon_box, 'scale_y',
-                GObject.BindingFlags.SYNC_CREATE);
-            this.bind_property('scale_z', this._application_icon_box, 'scale_z',
-                GObject.BindingFlags.SYNC_CREATE);
-            this.switcher.previewActor.add_child(this._application_icon_box);
 
             if (this.switcher._iconScaleUpDown) {
                 this.switcher._manager.platform.tween(this._icon, {
@@ -365,23 +334,20 @@ export const Preview = GObject.registerClass({
                     time: this.switcher._getRandomTime(),
                 });
             }
-
-            this.switcher._manager.platform.tween(this._application_icon_box, {
+            this.switcher._manager.platform.tween(this._applicationIconBox, {
                 transition: 'easeInOutQuint',
                 opacity: 255,
                 time: this.switcher._getRandomTime(),
                 onComplete:  () => {
-                    this.bind_property('opacity', this._application_icon_box, 'opacity',
+                    this.bind_property('opacity', this._applicationIconBox, 'opacity',
                         GObject.BindingFlags.DEFAULT);
                 }
             });
         } else {
             this._icon.removing = false;
-
             if (this.switcher._iconScaleUpDown) {
-                let t = this._application_icon_box.get_transition('scale_x');
+                let t = this._icon.get_transition('scale_x');
                 if (!t || t.get_interval().peek_final_value() !== scale) {
-
                     this.switcher._manager.platform.tween(this._icon, {
                         transition: 'easeInOutQuint',
                         scale_x: scale,
@@ -390,10 +356,9 @@ export const Preview = GObject.registerClass({
                     });
                 }
             }
-
-            let t = this._application_icon_box.get_transition('opacity');
+            let t = this._applicationIconBox.get_transition('opacity');
             if (!t || t.get_interval().peek_final_value() !== 255) {
-                this.switcher._manager.platform.tween(this._application_icon_box, {
+                this.switcher._manager.platform.tween(this._applicationIconBox, {
                     opacity: 255,
                     time: this.switcher._getRandomTime(),
                     transition: 'easeInOutQuint',
@@ -404,20 +369,96 @@ export const Preview = GObject.registerClass({
         if (this.switcher._settings.icon_has_shadow) {
             this._icon.add_style_class_name("icon-dropshadow");
         }
-
     }
 
-    removeIcon(animation_time) {
+    
+    addMouseOverIcon(rescaleFactor = 0.25,placement = Graphene.Point({ x: 0.5, y: 0.5 })) {
+        const target_size = this.switcher._settings.overlay_icon_size;
+        let shortest_side_length = Math.min(this.width, this.height)
+        let scale = rescaleFactor * target_size / Math.min(shortest_side_length, this._iconSize) / this.scale;
+        if (this._mouseOverIcon === null) {
+            const app = this.switcher._tracker.get_window_app(this.metaWin);
+            this._mouseOverIcon = app ? app.create_icon_texture(this._iconSize) : null;
+            if (this._mouseOverIcon === null) {
+                this._mouseOverIcon = new St.Icon({
+                    icon_name: 'applications-other',
+                    icon_size: this._iconSize,
+                });
+            }
+            const pivot_point = this.get_pivot_point_placement(placement);
+            this._mouseOverIcon.set_translation((pivot_point.x - 0.5) * this.width, (pivot_point.y - 0.5) * this.height, 0);
+            this._mouseOverIconBox.set_child(this._mouseOverIcon);
+            this._mouseOverIcon.set_pivot_point(0.5, 0.5);
+            this._mouseOverIcon.set_scale(this.switcher._iconScaleUpDown ? 0 : scale, this.switcher._iconScaleUpDown ? 0 : scale);
+            this._mouseOverIcon.opacity = 255 * this.switcher._settings.overlay_icon_opacity;
+            this._mouseOverIcon.placement = placement;
+            if (this.switcher._iconScaleUpDown) {
+                this.switcher._manager.platform.tween(this._mouseOverIcon, {
+                    transition: 'easeInOutQuint',
+                    scale_x: scale,
+                    scale_y: scale,
+                    time: this.switcher._getRandomTime(),
+                });
+            }
+            this.switcher._manager.platform.tween(this._mouseOverIconBox, {
+                transition: 'easeInOutQuint',
+                opacity: 255,
+                time: this.switcher._getRandomTime(),
+                onComplete:  () => {
+                    this.bind_property('opacity', this._mouseOverIconBox, 'opacity',
+                        GObject.BindingFlags.DEFAULT);
+                }
+            });
+        } else {
+            if (this._mouseOverIcon.placement !== placement) {
+                const pivot_point = this.get_pivot_point_placement(placement);
+                this.switcher._manager.platform.tween(this._mouseOverIcon, {
+                    transition: 'userChoice',
+                    translation_x: (pivot_point.x - 0.5) * this.width,
+                    translation_y: (pivot_point.y - 0.5) * this.height,
+                    time: this.switcher._getRandomTime(),
+                });
+                this._mouseOverIcon.placement = placement;
+            }
+
+            this._mouseOverIcon.removing = false;
+            if (this.switcher._iconScaleUpDown) {
+                let t = this._mouseOverIcon.get_transition('scale_x');
+                if (!t || t.get_interval().peek_final_value() !== scale) {
+                    this.switcher._manager.platform.tween(this._mouseOverIcon, {
+                        transition: 'easeInOutQuint',
+                        scale_x: scale,
+                        scale_y: scale,
+                        time: this.switcher._getRandomTime(),
+                    });
+                }
+            }
+            let t = this._mouseOverIconBox.get_transition('opacity');
+            if (!t || t.get_interval().peek_final_value() !== 255) {
+                this.switcher._manager.platform.tween(this._mouseOverIconBox, {
+                    opacity: 255,
+                    time: this.switcher._getRandomTime(),
+                    transition: 'easeInOutQuint',
+                });
+            }
+        }
+        if (this.switcher._settings.icon_has_shadow) {
+            this._icon.add_style_class_name("icon-dropshadow");
+        }
+    }
+
+    removeIcon() {
         if (this._icon !== null && !this._icon.removing) {
             this._icon.removing = true;
             if (this.switcher._iconFadeInOut) {
-                this.switcher._manager.platform.tween(this._application_icon_box, {
+                this.switcher._manager.platform.tween(this._applicationIconBox, {
                     transition: 'easeInOutQuint',
                     opacity: 0,
-                    time: animation_time,
+                    time: this.switcher._getRandomTime(),
                     onComplete: () => {
                         if (this._icon !== null) {
-                           this._destroyApplicationIconBox();
+                           this._icon.destroy();
+                           this._icon = null;
                         }
                     },
                 });
@@ -431,10 +472,11 @@ export const Preview = GObject.registerClass({
                             transition: 'easeInOutQuint',
                             scale_x: 0,
                             scale_y: 0,
-                            time: animation_time,
+                            time: this.switcher._getRandomTime(),
                             onComplete: () => {
                                 if (this._icon !== null) {
-                                    this._destroyApplicationIconBox();
+                                    this._icon.destroy();
+                                    this._icon = null;
                                 }
                             },
                         });
@@ -444,17 +486,74 @@ export const Preview = GObject.registerClass({
         }
     }
 
-    _destroyApplicationIconBox() {
-        this._application_icon_box.destroy();
-        this._application_icon_box = null;
-        this._application_inner_icon_box = null;
-        this._icon = null;
+    removeMouseOverIcon() {
+        if (this._mouseOverIcon !== null && !this._mouseOverIcon.removing) {
+            this._mouseOverIcon.removing = true;
+            if (this.switcher._iconFadeInOut) {
+                this.switcher._manager.platform.tween(this._mouseOverIconBox, {
+                    transition: 'easeInOutQuint',
+                    opacity: 0,
+                    time: this.switcher._getRandomTime(),
+                    onComplete: () => {
+                        if (this._mouseOverIcon !== null) {
+                           this._mouseOverIcon.destroy();
+                           this._mouseOverIcon = null;
+                        }
+                    },
+                });
+            }
+
+            if (this.switcher._iconScaleUpDown) {
+                if (this._mouseOverIcon !== null) {
+                    let t = this._mouseOverIcon.get_transition('scale-x');
+                        if (!t || t.get_interval().peek_final_value() !== 0) {
+                        this.switcher._manager.platform.tween(this._mouseOverIcon, {
+                            transition: 'easeInOutQuint',
+                            scale_x: 0,
+                            scale_y: 0,
+                            time: this.switcher._getRandomTime(),
+                            onComplete: () => {
+                                if (this._mouseOverIcon !== null) {
+                                    this._mouseOverIcon.destroy();
+                                    this._mouseOverIcon = null;
+                                }
+                            },
+                        });
+                    }
+                }
+            }
+        }
     }
+
+    startDestroying() {
+        this._destroying = true;
+        this.removeIcon();
+        this.removeMouseOverIcon();
+        this.removeHighlight();
+    }
+
+    vfunc_enter_event(_crossingEvent) {
+        if (this._destroying || this.switcher._animatingClosed || this._entered === true) {
+            return Clutter.EVENT_PROPAGATE;
+        }
+        this._entered = true;
+        if (this.switcher._settings.raise_mouse_over) {
+            this.makeTopLayer(this.switcher.previewActor);
+        }
+        if (this.switcher._settings.highlight_mouse_over) {
+            this.addHighlight();
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
     vfunc_leave_event(_crossingEvent) {
         if (this._destroying) return Clutter.EVENT_PROPAGATE;
-        this.remove_highlight();
+        this.removeHighlight();
+        this.removeMouseOverIcon();
         this._entered = false;
-        if (this.switcher._settings.raise_mouse_over && !this.switcher._animatingClosed) this.switcher._updatePreviews(true, 0);
+        if (this.switcher._settings.raise_mouse_over && !this.switcher._animatingClosed) {
+            this.switcher._updatePreviews(true, 0);
+        }
         return Clutter.EVENT_PROPAGATE;
     }
 

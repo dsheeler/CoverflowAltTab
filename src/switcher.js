@@ -296,9 +296,6 @@ export class Switcher {
         for (let i = 0; i < this._previews.length; i++) {
             points.push(i);
         }
-        for (let preview of this._previews) {
-            preview.remove_highlight();
-        }
         tracker.confirmSwipe(baseDistance, points, progress, progress);
         this.gestureInProgress = true;
     }
@@ -1105,7 +1102,7 @@ export class Switcher {
         this._swipeTracker.enabled = false;
         let preview = this._previews[this._currentIndex];
         if (preview) {
-            preview.remove_highlight();
+            preview.removeHighlight();
         }
         let win = this._windows[this._currentIndex];
         if (win) {      
@@ -1117,6 +1114,7 @@ export class Switcher {
                 if (this !== switcher) {
                     for (let p of switcher._previews) {
                         p.removeIcon(this._getRandomTime());
+                        p.removeMouseOverIcon(this._getRandomTime());
                     }
                 }
             }
@@ -1126,6 +1124,7 @@ export class Switcher {
             for (let switcher of this._subSwitchers.values()) {
                 for (let p of switcher._allPreviews) {
                     p.removeIcon(this._getRandomTime());
+                    p.removeMouseOverIcon(this._getRandomTime());
                 }
             }
         }
@@ -1154,6 +1153,7 @@ export class Switcher {
 
     _onPreviewAnimationComplete() {
         this._numPreviewsComplete += 1;
+        this._logger.debug(`_onPreviewAnimationComplete: ${this._numPreviewsComplete} / ${this._previews.length}`);
         if (this._previews !== null && this._numPreviewsComplete >= this._previews.length) {
             if (this._parent === null) {
                 const win = this._windows[this._currentIndex];
@@ -1305,6 +1305,7 @@ export class Switcher {
                         animation_time = this._settings.animation_time;
                     }
                     preview.removeIcon(animation_time);
+                    preview.removeMouseOverIcon(animation_time);
                     if ((!metaWin.minimized || i === this._currentIndex) && metaWin.get_workspace() === currentWorkspace) {
                         let rect = metaWin.get_buffer_rect();
                         this._manager.platform.tween(preview, {
@@ -1327,7 +1328,7 @@ export class Switcher {
                     } else {
                         let monitor = Main.layoutManager.monitors[preview.metaWin.get_monitor()];
                         let pivot_point = preview.get_pivot_point_placement(Placement.TOP_LEFT);
-                        preview.make_bottom_layer(this.previewActor);
+                        preview.makeBottomLayer(this.previewActor);
                         this._manager.platform.tween(preview, {
                             x: monitor.x - this.actor.x,
                             y: monitor.y - this.actor.y,
@@ -1349,7 +1350,7 @@ export class Switcher {
                     }
                 }
                 for (let preview of this._allPreviews) {
-                    preview.make_top_layer(this.previewActor);
+                    preview.makeTopLayer(this.previewActor);
                     let transient_for_window = preview.metaWin.get_transient_for();
                     if (transient_for_window !== null) {
                         for (let p of this._allPreviews) {
@@ -1385,12 +1386,12 @@ export class Switcher {
                     if (current_preview_transient !== null) {
                         for (let p of this._allPreviews) {
                             if (p.metaWin === current_preview_transient) {
-                                p.make_top_layer(this.previewActor);
+                                p.makeTopLayer(this.previewActor);
                                 break;
                             }
                         }
                     }
-                    current_preview.make_top_layer(this.previewActor);
+                    current_preview.makeTopLayer(this.previewActor);
                     for (let p of this._allPreviews) {
                         if (p.metaWin.get_transient_for() === current_preview.metaWin) {
                             this.previewActor.set_child_above_sibling(p, current_preview);
@@ -1405,6 +1406,7 @@ export class Switcher {
                         animation_time = this._settings.animation_time;
                     }
                     preview.removeIcon(animation_time);
+                    preview.removeMouseOverIcon(animation_time);
                 }
                 let monitor = this._updateActiveMonitor();
                 this._manager.platform.tween(this.actor, {

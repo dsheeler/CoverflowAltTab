@@ -23,8 +23,6 @@
 import {Switcher} from  './switcher.js';
 import {Preview, Placement} from './preview.js'
 
-let TRANSITION_TYPE;
-let IN_BOUNDS_TRANSITION_TYPE;
 const ALPHA = 1.0;
 const DEGREES_TO_RADIANS = Math.PI / 180;
 let PREVIEW_OFFSET_X;
@@ -33,8 +31,6 @@ let PREVIEW_OFFSET_Y;
 export class TimelineSwitcher extends Switcher {
     constructor(...args) {
         super(...args);
-        TRANSITION_TYPE = 'userChoice';
-        IN_BOUNDS_TRANSITION_TYPE = 'easeOutQuad';
         const angleRadians = this._settings.timeline_preview_angle * DEGREES_TO_RADIANS;
         PREVIEW_OFFSET_X = this._settings.timeline_preview_distance * Math.cos(angleRadians);
         PREVIEW_OFFSET_Y = this._settings.timeline_preview_distance * Math.sin(angleRadians);
@@ -106,7 +102,7 @@ export class TimelineSwitcher extends Switcher {
             this._allPreviews.push(preview);
             this.previewActor.add_child(preview);
 
-            preview.make_bottom_layer(this.previewActor);
+            preview.makeBottomLayer(this.previewActor);
 
         }
     }
@@ -152,10 +148,15 @@ export class TimelineSwitcher extends Switcher {
         }
 
         for (let i = Math.round(this._currentIndex); i < this._currentIndex + this._previews.length; i++) {
-            this._previews[i%this._previews.length].make_bottom_layer(this.previewActor);
+            const p = this._previews[i%this._previews.length]
+            if (!p._entered) {
+                p.makeBottomLayer(this.previewActor);
+            } else {
+                p.makeTopLayer(this.previewActor);
+            }
         }
         if (reorder_only) return;
-        // preview windows
+
         for (let [i, preview] of this._previews.entries()) {
             animation_time = this._getRandomTime();
             const distance = (this._currentIndex > i) ? this._previews.length - this._currentIndex + i : i - this._currentIndex;
@@ -164,7 +165,12 @@ export class TimelineSwitcher extends Switcher {
             if (distance === this._previews.length - 1 && direction > 0) {
                 preview.__looping = true;
                 animation_time = this._settings.animation_time;
-                preview.make_top_layer(this.previewActor);
+                preview.makeTopLayer(this.previewActor);
+                for (let p of this._previews) {
+                    if (p._entered) {
+                        p.makeTopLayer(this.previewActor);
+                    }
+                }
                 this._raiseIcons();
                 let scale = this._getScaleAtDistance(preview, -1);
                 this._manager.platform.tween(preview, {
@@ -184,9 +190,9 @@ export class TimelineSwitcher extends Switcher {
                     scale_z: scale,
                     time: animation_time / 2,
                     transition: this._inBoundsTransition,
+                    onComplete: () => { preview.set_reactive(true); },
                 });
             } else if (distance === 0 && direction < 0) {
-                preview.__looping = true;
                 animation_time = this._settings.animation_time;
                 let scale = this._getScaleAtDistance(preview, this._previews.length);
                 const left_offset = this._settings.timeline_preview_scale_with_distance ? Math.sqrt(this._previews.length) : this._previews.length;
@@ -209,13 +215,13 @@ export class TimelineSwitcher extends Switcher {
                     scale_x: scale,
                     scale_y: scale,
                     opacity: 0,
+                    onComplete: () => { preview.set_reactive(true); },
                 });
             } else {
-                let scale = this._getScaleAtDistance(preview, distance);//Math.max(preview.scale * ((20 - 2 * distance) / 20), 0);
+                let scale = this._getScaleAtDistance(preview, distance);
                 let tweenparams = {
                     x: preview.target_x - offset * PREVIEW_OFFSET_X,
                     y: preview.target_y - offset * PREVIEW_OFFSET_Y,
-                    scale_x: scale,
                     time: this.gestureInProgress ? 0 : animation_time,
                     rotation_angle_y: this._settings.timeline_preview_tilt_angle,
                     transition: 'userChoice',
@@ -229,18 +235,20 @@ export class TimelineSwitcher extends Switcher {
                     time: animation_time,
                     transition: this._inBoundsTransition,
                 };
-                if (preview.__looping || preview.__finalTween)
-                    preview.__finalTween = [tweenparams, opacitytweenparams];
-                else
-                    this._manager.platform.tween(preview, tweenparams);
-                    this._manager.platform.tween(preview, opacitytweenparams);
+                this._manager.platform.tween(preview, tweenparams);
+                this._manager.platform.tween(preview, opacitytweenparams);
             }
         }
     }
 
     _onFadeBackwardsComplete(preview, distance, animation_time) {
         preview.__looping = false;
-        preview.make_top_layer(this.previewActor);
+        preview.makeTopLayer(this.previewActor);
+        for (let p of this._previews) {
+            if (p._entered) {
+                p.makeTopLayer(this.previewActor);
+            }
+        }
         this._raiseIcons();
         preview.x = preview.target_x + PREVIEW_OFFSET_X;
         preview.y =  preview.target_y + PREVIEW_OFFSET_Y;
@@ -267,7 +275,7 @@ export class TimelineSwitcher extends Switcher {
 
     _onFadeForwardComplete(preview, distance, animation_time) {
         preview.__looping = false;
-        preview.make_bottom_layer(this.previewActor);
+        preview.makeBottomLayer(this.previewActor);
         const start_offset = this._settings.timeline_preview_scale_with_distance ? Math.sqrt(distance + 1) : distance + 1;
         const end_offset = this._settings.timeline_preview_scale_with_distance ? Math.sqrt(distance) : distance;
 
@@ -292,16 +300,6 @@ export class TimelineSwitcher extends Switcher {
             time: animation_time / 2,
             transition: this._inBoundsTransition,
         });
-    }
-
-    _onFinishMove(preview) {
-
-        if (preview.__finalTween) {
-            for (let tween of preview.__finalTween) {
-                this._manager.platform.tween(preview, tween);
-            }
-            preview.__finalTween = null;
-        }
     }
 
     _getScaleAtDistance(preview, distance) {
