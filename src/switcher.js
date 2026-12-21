@@ -579,7 +579,7 @@ export class Switcher {
         } else {
             this.actor.set_reactive(false);
             if (this._parent && this._currentIndex === this._previews.length - 1) {
-                this._parent._next();
+                this._parent._next(false, 1);
             } else {
                 this._previewNext();
             }
@@ -599,7 +599,7 @@ export class Switcher {
         } else {
             this.actor.set_reactive(false);
             if (this._parent && this._currentIndex === 0) {
-                this._parent._previous();
+                this._parent._previous(false, -1);
             } else {
                 this._previewPrevious();
             }
