@@ -1141,7 +1141,6 @@ export class Switcher {
                 window.minimize();
             }
         }
-        this.animateClosed(CloseReason.ACTIVATE_SELECTED);
         this._activateWithoutSelection();
     }
 
@@ -1431,6 +1430,15 @@ export class Switcher {
                 });
             }
         } else {
+            // No closing animation runs when the switcher was never shown
+            // (quick Alt+Tab) or for sub-switchers. Activate the selection
+            // directly instead of waiting for an animation completion callback.
+            if (reason === CloseReason.ACTIVATE_SELECTED && this._currentIndex >= 0) {
+                const win = this._windows[this._currentIndex];
+                if (win) {
+                    this._manager.activateSelectedWindow(win);
+                }
+            }
             this.destroy();
         }
     }
