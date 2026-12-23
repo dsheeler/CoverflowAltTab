@@ -272,7 +272,7 @@ export class Switcher {
         }
         if (this._parent === null) {
             for (let switcher of this._subSwitchers.values()) {
-                switcher.show();
+                if (switcher._windows.length > 0) switcher.show();
             }
             if (this._settings.start_with_next) {
                 this._next();
@@ -289,6 +289,9 @@ export class Switcher {
     }
 
     _gestureBegin(tracker) {
+        // No previews until show() has run; an unconfirmed swipe is ignored.
+        if (this._previews.length === 0)
+            return;
         const baseDistance = 400;
         let t = this._previews[this._currentIndex].get_transition('scale-x');
         const progress = t !== null ? (this._currentIndex - this._lastIndex) * t.get_progress() + this._lastIndex :
@@ -1045,6 +1048,18 @@ export class Switcher {
         this._logger.debug(`idx: ${idx}`);
         if (idx === -1) {
             this._logger.debug('window already removed.')
+            return;
+        }
+
+        // Previews are only created in show(). A window closed before then just
+        // has to be dropped from the list, or show() leaves a hole for it.
+        if (this._previews.length === 0) {
+            this._windows.splice(idx, 1);
+            if (idx < this._currentIndex || this._currentIndex === this._windows.length)
+                this._currentIndex -= 1;
+            // An emptied sub-switcher is skipped by show(), other apps may remain.
+            if (this._windows.length === 0 && this._parent === null)
+                this._activateWithoutSelection();
             return;
         }
     
