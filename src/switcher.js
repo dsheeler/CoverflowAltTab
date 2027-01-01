@@ -201,7 +201,7 @@ export class Switcher {
                     this._windows.push(window);
                     if (this._appWindowsMap.get(app).length > 1) {
                         let switcher_class = this._manager.platform.getSettings().switcher_class;
-                        this._subSwitchers.set(window, new switcher_class(this._appWindowsMap.get(app), this._modifierMask, 0, this._manager, this._activeMonitor, false, this,
+                        this._subSwitchers.set(app, new switcher_class(this._appWindowsMap.get(app), this._modifierMask, 0, this._manager, this._activeMonitor, false, this,
                             this._dBus, this.actor.x, this.actor.y, this.actor.width, this.actor.height));
                     }
                 }
@@ -285,7 +285,7 @@ export class Switcher {
         }
         if (this._parent === null) {
             for (let switcher of this._subSwitchers.values()) {
-                switcher.show();
+                if (switcher._windows.length > 0) switcher.show();
             }
             if (this._settings.start_with_next) {
                 this._next();
@@ -309,6 +309,9 @@ export class Switcher {
     }
 
     _gestureBegin(tracker) {
+        // No previews until show() has run; an unconfirmed swipe is ignored.
+        if (this._previews.length === 0)
+            return;
         const baseDistance = 400;
         let t = this._previews[this._currentIndex].get_transition('scale-x');
         const progress = t !== null ? (this._currentIndex - this._lastIndex) * t.get_progress() + this._lastIndex :
@@ -1176,10 +1179,43 @@ export class Switcher {
         this._ungrabModal();
     }
 
+    // Until show() creates previews, only the window lists need updating.
+    _removeWindowBeforeShow(window, idx) {
+        if (this._isAppSwitcher) {
+            // A non-representative window can close first, too. Keep the
+            // group current even when that window is not in _windows.
+            for (const [app, windows] of this._appWindowsMap) {
+                const position = windows.indexOf(window);
+                if (position === -1)
+                    continue;
+                windows.splice(position, 1);
+                if (windows.length === 0)
+                    this._appWindowsMap.delete(app);
+                else if (idx !== -1) {
+                    this._windows[idx] = windows[0];
+                    return;
+                }
+                break;
+            }
+        }
+        if (idx === -1)
+            return;
+        this._windows.splice(idx, 1);
+        if (idx < this._currentIndex || this._currentIndex === this._windows.length)
+            this._currentIndex -= 1;
+        this._lastIndex = this._currentIndex;
+        if (this._windows.length === 0 && this._parent === null)
+            this._activateWithoutSelection();
+    }
+
     _removeDestroyedWindow(window) {
         this._logger.debug(`_removeDestroyedWindow window: ${window.get_title()}`);
         const idx = this._windows.indexOf(window);
         this._logger.debug(`idx: ${idx}`);
+        if (this._previews.length === 0) {
+            this._removeWindowBeforeShow(window, idx);
+            return;
+        }
         if (idx === -1) {
             this._logger.debug('window already removed.')
             return;
