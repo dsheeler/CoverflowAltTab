@@ -133,7 +133,11 @@ export class Switcher {
 
         let invert = false;
         if (this._settings.switcher_style === "Timeline") {
-            invert = !this._settings.invert_swipes;
+            if (this._allowsSwipeWrap()) {
+                invert = !this._settings.invert_swipes;
+            } else {
+                invert = this._settings.invert_swipes;
+            }
         } else if (this._settings.switcher_style === "Coverflow") {
             invert = this._settings.invert_swipes;
         }
@@ -143,6 +147,7 @@ export class Switcher {
             { allowDrag: true, allowScroll: true, inverted: invert },
             this._manager.platform.getSettings());
         swipeTracker.allowLongSwipes = true;
+        swipeTracker.allowWrap = this._allowsSwipeWrap();
         swipeTracker.connect('begin', this._gestureBegin.bind(this));
         swipeTracker.connect('update', this._gestureUpdate.bind(this));
         swipeTracker.connect('end', this._gestureEnd.bind(this));
@@ -286,6 +291,13 @@ export class Switcher {
         }
 
         this._getBackgroundColor();
+    }
+
+    _allowsSwipeWrap() {
+        if (this._parent !== null)
+            return false;
+        return this._settings.switcher_style === "Timeline" ||
+            this._settings.switcher_looping_method === "Carousel";
     }
 
     _gestureBegin(tracker) {
