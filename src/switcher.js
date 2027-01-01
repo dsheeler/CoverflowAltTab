@@ -201,7 +201,7 @@ export class Switcher {
                     this._windows.push(window);
                     if (this._appWindowsMap.get(app).length > 1) {
                         let switcher_class = this._manager.platform.getSettings().switcher_class;
-                        this._subSwitchers.set(window, new switcher_class(this._appWindowsMap.get(app), this._modifierMask, 0, this._manager, this._activeMonitor, false, this,
+                        this._subSwitchers.set(app, new switcher_class(this._appWindowsMap.get(app), this._modifierMask, 0, this._manager, this._activeMonitor, false, this,
                             this._dBus, this.actor.x, this.actor.y, this.actor.width, this.actor.height));
                     }
                 }
