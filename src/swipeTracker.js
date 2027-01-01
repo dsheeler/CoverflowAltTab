@@ -485,6 +485,7 @@ export const SwipeTracker = GObject.registerClass({
         this._settings = settings;
         /* this._allowedModes = allowedModes; */
         this._enabled = true;
+        this.allowWrap = false;
         this._distance = global.screen_height;
         this._history = new EventHistory();
         this._reset();
@@ -630,10 +631,11 @@ export const SwipeTracker = GObject.registerClass({
 
     _findClosestPoint(pos) {
         const distances = this._snapPoints.map(x => {
-            if (x === 0) 
-                return Math.min(Math.abs(this._snapPoints.length - pos), Math.abs(x -pos)); 
-            else 
-                return Math.abs(x - pos)});
+            if (this.allowWrap && x === 0)
+                return Math.min(Math.abs(this._snapPoints.length - pos), Math.abs(x - pos));
+            else
+                return Math.abs(x - pos);
+        });
         const min = Math.min(...distances);
         return distances.indexOf(min);
     }
@@ -697,8 +699,7 @@ export const SwipeTracker = GObject.registerClass({
 
         this._progress += delta / distance;
 
-        if (this._settings.switcher_style === "Timeline" ||
-            this._settings.switcher_looping_method === "Carousel") {
+        if (this.allowWrap) {
             this._progress = (this._progress + this._snapPoints.length) % this._snapPoints.length;
         } else {
             this._progress = Math.clamp(this._progress, ...this._getBounds(this._initialProgress));
@@ -759,8 +760,7 @@ export const SwipeTracker = GObject.registerClass({
         }
 
         pos = pos * Math.sign(velocity) + this._progress;
-        if (this._settings.switcher_style === "Timeline" ||
-            this._settings.switcher_looping_method === "Carousel") {
+        if (this.allowWrap) {
             pos = (pos + this._snapPoints.length) % this._snapPoints.length;
         } else {
             pos = Math.clamp(pos, ...this._getBounds(this._initialProgress));
