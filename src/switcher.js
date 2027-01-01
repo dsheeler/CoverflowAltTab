@@ -1358,10 +1358,31 @@ export class Switcher {
     }
 
     _showDesktop() {
-        for (let window of this._windows) {
-            if (!window.minimized) {
-                window.minimize();
+        if (this._parent) {
+            for (let window of this._windows) {
+                if (!window.minimized) {
+                    window.minimize();
+                }
             }
+            this._parent._showDesktop();
+            this._activateWithoutSelection();
+        } else {
+            if (this._isAppSwitcher) {
+                for (let app of this._appWindowsMap.keys()) {
+                    for (let window of this._appWindowsMap.get(app)) {
+                        if (!window.minimized) {
+                            window.minimize();
+                        }
+                    }
+                }
+            } else {
+                for (let window of this._windows) {
+                    if (!window.minimized) {
+                        window.minimize();
+                    }
+                }
+            }
+            this._activateWithoutSelection();
         }
         this._activateWithoutSelection();
     }
