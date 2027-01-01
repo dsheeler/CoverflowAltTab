@@ -32,6 +32,7 @@ import {ColorEffect} from './effects/color_effect.js';
 import {GlitchEffect} from './effects/glitch_effect.js';
 import {Placement, Direction} from './preview.js';
 import {SwipeTracker} from './swipeTracker.js';
+import {Preview, findUpperLeftFromCenter} from './preview.js'
 
 import {__ABSTRACT_METHOD__} from './lib.js';
 
@@ -125,9 +126,13 @@ export class Switcher {
         // create a container for all our widgets
         let widgetClass = manager.platform.getWidgetClass();
         this.actor = new widgetClass({ visible: true, reactive: true, });
+        this.innerActor = new widgetClass({ visible: true, reactive: true, opacity: 255});
         if (this._parent) this.actor.hide();
-        this.previewActor = new widgetClass({ visible: true, reactive: true});
-        this.actor.add_child(this.previewActor);
+        this.previewActor = new widgetClass({ visible: true, reactive: true, opacity: 255});
+        this.innerActor.add_child(this.previewActor);
+        this.previewActor.show();
+        this.innerActor.show();
+        this.actor.add_child(this.innerActor);
         Main.uiGroup.add_child(this.actor);
 
         if (this._parent) {
@@ -201,7 +206,7 @@ export class Switcher {
                     this._windows.push(window);
                     if (this._appWindowsMap.get(app).length > 1) {
                         let switcher_class = this._manager.platform.getSettings().switcher_class;
-                        this._subSwitchers.set(window, new switcher_class(this._appWindowsMap.get(app), this._modifierMask, 0, this._manager, this._activeMonitor, false, this,
+                        this._subSwitchers.set(app, new switcher_class(this._appWindowsMap.get(app), this._modifierMask, 0, this._manager, this._activeMonitor, false, this,
                             this._dBus, this.actor.x, this.actor.y, this.actor.width, this.actor.height));
                     }
                 }
@@ -215,9 +220,61 @@ export class Switcher {
         this._logger.log("Creating Switcher DONE");
     }
 
+    _createSubswitcherPreviews() {
+        if (this._isAppSwitcher) {
+            for (let subswitcher of this._subSwitchers.values()) {            
+                let window = subswitcher._windows[0];
+                let width = subswitcher.actor.width;
+                let height = subswitcher.actor.height;
+        
+                let scale = 1.0;
+                let previewScale = this._settings.preview_to_monitor_ratio;
+                let previewWidth = this.actor.width * previewScale;
+                let previewHeight = this.actor.height * previewScale;
+                if (width > previewWidth || height > previewHeight)
+                        scale = Math.min(previewWidth / width, previewHeight / height);
+        
+                const sourceActor = subswitcher.previewActor;
+                let subswitcherPreview = new Preview(window, this, {
+                    name: window.get_title(),
+                    opacity: 255,
+                    source: sourceActor,
+                    reactive: true,
+                    x: 0,
+                    y: 0,
+                    translation_x: 0,
+                    width: width,
+                    height: height,
+                    scale_x: 1,
+                    scale_y: 1,
+                    scale_z: 1,
+                    rotation_angle_y: 0,
+                    
+                });
+                subswitcherPreview.target_x = this._previewsCenterPosition.x;
+                subswitcherPreview.target_y = this._previewsCenterPosition.y;
+                subswitcherPreview.scale = scale;
+                subswitcherPreview.set_pivot_point_placement(Placement.TOP_LEFT);
+                subswitcherPreview.center_position = {
+                    x: findUpperLeftFromCenter(width,
+                        this._previewsCenterPosition.x),
+                    y: findUpperLeftFromCenter(height,
+                        this._previewsCenterPosition.y)
+                };
+                const formerPreview = this._previews[this._windows.indexOf(window)];
+                if (formerPreview) {
+                    formerPreview.destroy();
+                }
+                this._previews[this._windows.indexOf(window)] = subswitcherPreview;
+                this._allPreviews[this._allPreviews.indexOf(formerPreview)] = subswitcherPreview;
+                this.previewActor.add_child(subswitcherPreview);
+            }
+        }
+    }
+
     show() {
-        // create previews
         this._createPreviews();
+        this._createSubswitcherPreviews();
 
         /*Need to have this.actor shown to get the correct centering of the icon labels. Cannot
         tell you exactly way, because things are close but off if you don't do this.*/
@@ -262,8 +319,8 @@ export class Switcher {
 
         if (this._parent === null) this.actor.show();
         if (this._parent !== null) {
-            this.previewActor.set_scale(0, 0);
-            this.previewActor.set_scale_z(0);
+            //this.previewActor.set_scale(0, 0);
+            //this.previewActor.set_scale_z(0);
 
             this._updateWindowTitle();
             this._updatePreviews(false);
@@ -550,7 +607,7 @@ export class Switcher {
             let to_x = is_appswitcher_at_to_index ? 0.375 * this.actor.width : 0;
             x = from_x + progress * (to_x - from_x);
 
-            this._manager.platform.tween(this.previewActor, {
+            this._manager.platform.tween(this.innerActor, {
                 scale_x: scale,
                 scale_y: scale,
                 scale_z: scale,
@@ -559,7 +616,7 @@ export class Switcher {
                 transition: this._inBoundsTransition,
             });
 
-            this._manager.platform.tween(this.previewActor, {
+            this._manager.platform.tween(this.innerActor, {
                 x: x,
                 time: this.gestureInProgress ? 0 : this._settings.animation_time,
                 transition: 'userChoice',
@@ -567,7 +624,7 @@ export class Switcher {
 
             for (let switcher of this._subSwitchers.values()) {
                 if (switcher !== this._toSubSwitcher && switcher !== this._fromSubSwitcher) {
-                    this._manager.platform.tween(switcher.previewActor, {
+                    this._manager.platform.tween(switcher.innerActor, {
                         scale_x: 0,
                         scale_y: 0,
                         scale_z: 0,
@@ -581,8 +638,8 @@ export class Switcher {
                     });
                 }
             }
-            if (this._toSubSwitcher !== null && !this._toSubSwitcher._animatingClosed) {
-                this._manager.platform.tween(this._toSubSwitcher.previewActor, {
+            if (this._toSubSwitcher && !this._toSubSwitcher._animatingClosed) {
+                this._manager.platform.tween(this._toSubSwitcher.innerActor, {
                     scale_x: this.gestureInProgress ? progress : 1,
                     scale_y: this.gestureInProgress ? progress : 1,
                     scale_z: this.gestureInProgress ? progress : 1,
@@ -593,7 +650,7 @@ export class Switcher {
             }
             if (this._fromSubSwitcher && !this._fromSubSwitcher._animatingClosed) {
                 const fromSubSwitcher = this._fromSubSwitcher;
-                this._manager.platform.tween(fromSubSwitcher.previewActor, {
+                this._manager.platform.tween(fromSubSwitcher.innerActor, {
                     scale_x: this.gestureInProgress ? 1-progress : 0,
                     scale_y: this.gestureInProgress ? 1-progress : 0,
                     scale_z: this.gestureInProgress ? 1-progress : 0,
@@ -1384,7 +1441,6 @@ export class Switcher {
             }
             this._activateWithoutSelection();
         }
-        this._activateWithoutSelection();
     }
 
     _getRandomArbitrary(min, max) {
@@ -1392,7 +1448,7 @@ export class Switcher {
     }
 
     _getRandomTime() {
-        return this._settings.animation_time * (this._settings.randomize_animation_times ? this._getRandomArbitrary(0.5, 1) : 1);
+        return this._settings.animation_time * (this._settings.randomize_animation_times ? this._getRandomArbitrary(0.1, 1) : 1);
     }
 
     _hide(_reason) {
@@ -1401,6 +1457,7 @@ export class Switcher {
 
     _onPreviewAnimationComplete() {
         this._numPreviewsComplete += 1;
+        this._logger.debug(`onPreviewAnimationComplete, this._parent._closingSubSwitcher: ${this._parent !== null && this === this._parent._closingSubSwitcher}`);
         this._logger.debug(`_onPreviewAnimationComplete: ${this._numPreviewsComplete} / ${this._previews.length}`);
         if (this._previews !== null && this._numPreviewsComplete >= this._previews.length) {
             if (this._parent === null) {
