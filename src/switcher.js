@@ -36,6 +36,8 @@ import {SwipeTracker} from './swipeTracker.js';
 import {__ABSTRACT_METHOD__} from './lib.js';
 
 const INITIAL_DELAY_TIMEOUT = 150;
+// Extra time [ms] for a closing sub-switcher to finish its animations.
+const SUBSWITCHER_CLOSE_GRACE_PERIOD = 250;
 const ICON_SIZE = 64;
 const ICON_TITLE_SPACING = 10;
 const IN_BOUNDS_TRANSITION = 'easeOutQuad';
@@ -101,6 +103,7 @@ export class Switcher {
         if (activeMonitor !== null)
             this._activeMonitor = activeMonitor;
 
+        this._app = parent ? this._tracker.get_window_app(windows[0]) : null;
         let monitor = this._updateActiveMonitor();
 
         this._dcid = this._windowManager.connect('destroy', this._windowDestroyed.bind(this));
@@ -215,7 +218,7 @@ export class Switcher {
         tell you exactly way, because things are close but off if you don't do this.*/
         if (this._parent) this.actor.show();
         for (let i = 0; i < this._windows.length; i++) {
-            this._getWindowTitle(i);
+            this._createWindowTitleAndIconAtIndex(i);
         }
         if (this._parent) this.actor.hide();
 
@@ -380,33 +383,41 @@ export class Switcher {
         this._haveModal = true;
     }
 
+    _addBackgroundEffectsToPreview(preview) {
+        if (this._settings.use_glitch_effect) {
+            if (preview.get_effect('glitch-effect') === null) {
+                let glitchEffect = new GlitchEffect({});
+                preview.add_effect_with_name('glitch-effect', glitchEffect);
+            }
+            preview.get_effect('glitch-effect').set_enabled(true);
+            if (preview._effectCounts['glitch'] === undefined) {
+                preview._effectCounts['glitch'] = 0;
+            }
+            preview._effectCounts['glitch'] += 1;
+        }
+        if (this._settings.use_tint) {
+            let c = this._settings.tint_use_theme_color ? this._settings.switcher_background_color : this._settings.tint_color;
+            let b = this._settings.tint_blend;
+
+            preview.addEffect(ColorEffect, { color: [c[0], c[1], c[2], 0] }, 'tint', 'blend', 0.0, b, this._settings.animation_time);
+        }
+
+        preview.addEffect(Clutter.DesaturateEffect, { factor:  0.0 }, 'desaturate', 'factor', 0.0, this._settings.desaturate_factor, this._settings.animation_time);
+    }
+
     _addBackgroundEffects() {
+        this._logger.debug(`Adding background effects stack: ${new Error().stack}`);
         for (let preview of this._previews) {
-            if (this._settings.use_glitch_effect) {
-                if (preview.get_effect('glitch-effect') === null) {
-                    let glitchEffect = new GlitchEffect({});
-                    preview.add_effect_with_name('glitch-effect', glitchEffect);
-                }
-                preview.get_effect('glitch-effect').set_enabled(true);
-                if (preview._effectCounts['glitch'] === undefined) {
-                    preview._effectCounts['glitch'] = 0;
-                }
-                preview._effectCounts['glitch'] += 1;
-            }
-            if (this._settings.use_tint) {
-                let c = this._settings.tint_use_theme_color ? this._settings.switcher_background_color : this._settings.tint_color;
-                let b = this._settings.tint_blend;
-
-                preview.addEffect(ColorEffect, { color: [c[0], c[1], c[2], 0] }, 'tint', 'blend', 0.0, b, this._settings.animation_time);
-            }
-
-            preview.addEffect(Clutter.DesaturateEffect, { factor:  0.0 }, 'desaturate', 'factor', 0.0, this._settings.desaturate_factor, this._settings.animation_time);
+            this._logger.log(`Adding background effects to preview: ${preview.metaWin.get_title()}`);
+            this._addBackgroundEffectsToPreview(preview);
         }
     }
 
     _removeBackgroundEffects() {
+        this._logger.debug(`Removing background effects stack: ${new Error().stack}`);
         if (this._previews !== null) {
             for (let preview of this._previews) {
+                this._logger.log(`Removing background effects from preview: ${preview.metaWin.get_title()}`);
                 preview.removeEffect('desaturate', 'factor', 0.0, this._settings.animation_time);
                 preview.removeEffect('tint', 'blend', 0.0, this._settings.animation_time);
                 if (preview._effectCounts['glitch'] > 0) {
@@ -426,10 +437,15 @@ export class Switcher {
             if (!this._previews.includes(preview)) {
                 if (this._parent === null) {
                     let monitor = Main.layoutManager.monitors[preview.metaWin.get_monitor()];
+                    if (!monitor) continue;
                     preview.set_pivot_point_placement(Placement.TOP_LEFT);
                     this._manager.platform.tween(preview, {
                         x: monitor.x - this.actor.x,
                         y: monitor.y - this.actor.y,
+                        time: this._getRandomTime(),
+                        transition: 'userChoice',
+                    });
+                    this._manager.platform.tween(preview, {
                         scale_x: 0,
                         scale_y: 0,
                         scale_z: 0,
@@ -472,10 +488,9 @@ export class Switcher {
             }
             this._fromIndex = from_index;
             this._toIndex = to_index;
-            this._fromSubSwitcher = this._numberOfWindows(from_index) > 1 ? this._subSwitchers.get(this._windows[from_index % length]) : null;
-            this._toSubSwitcher = this._numberOfWindows(to_index) > 1 ? this._subSwitchers.get(this._windows[to_index % length]) : null;
-
-            if (this._toSubSwitcher !== null) {
+            this._fromSubSwitcher = this._numberOfWindows(from_index) > 1 ? this._subSwitchers.get(this._tracker.get_window_app(this._windows[from_index % length])) : null;
+            this._toSubSwitcher = this._numberOfWindows(to_index) > 1 ? this._subSwitchers.get(this._tracker.get_window_app(this._windows[to_index % length])) : null;
+            if (this._toSubSwitcher) {
                 this._toSubSwitcher.actor.show();
                 Main.uiGroup.set_child_above_sibling(this._toSubSwitcher.actor, this.actor);
                 this._addBackgroundEffects();
@@ -488,8 +503,8 @@ export class Switcher {
                 }
             } else {
                 this._removeBackgroundEffects();
-            }
-            if (this._fromSubSwitcher !== null) {
+            } 
+            if (this._fromSubSwitcher && (this._fromSubSwitcher._haveModal || this.gestureInProgress)) {
                 this._fromSubSwitcher._ungrabModal();
                 this._removeBackgroundEffects();
             }
@@ -503,7 +518,13 @@ export class Switcher {
     }
 
     _numberOfWindows(index) {
-        return this._getWindowsAtIndex(index % this._windows.length).length;
+        const windows = this._getWindowsAtIndex(index % this._windows.length);
+        if (windows)
+            return windows.length;
+        else {
+            this._logger.debug(`No windows found at index ${index} for ${this._windows[index].get_title()}`);
+            return 1;
+        }
     }
 
     // eslint-disable-next-line complexity
@@ -548,6 +569,10 @@ export class Switcher {
                         opacity: 0,
                         time: this._settings.animation_time,
                         transition: this._inBoundsTransition,
+                        // This tween cancels the "from" tween below when
+                        // cycling quickly, so it has to hide the actor too.
+                        // Otherwise it stays on top and blocks pointer events.
+                        onComplete: () => switcher.actor.hide(),
                     });
                 }
             }
@@ -561,8 +586,9 @@ export class Switcher {
                     transition: this._inBoundsTransition,
                 });
             }
-            if (this._fromSubSwitcher !== null && !this._fromSubSwitcher._animatingClosed) {
-                this._manager.platform.tween(this._fromSubSwitcher.previewActor, {
+            if (this._fromSubSwitcher && !this._fromSubSwitcher._animatingClosed) {
+                const fromSubSwitcher = this._fromSubSwitcher;
+                this._manager.platform.tween(fromSubSwitcher.previewActor, {
                     scale_x: this.gestureInProgress ? 1-progress : 0,
                     scale_y: this.gestureInProgress ? 1-progress : 0,
                     scale_z: this.gestureInProgress ? 1-progress : 0,
@@ -570,7 +596,7 @@ export class Switcher {
                     time: this.gestureInProgress ? 0 : this._settings.animation_time,
                     transition: this._inBoundsTransition,
                     onComplete: () => {
-                        if (!this.gestureInProgress) this._fromSubSwitcher.actor.hide();
+                        if (!this.gestureInProgress) fromSubSwitcher.actor.hide();
                     },
                 });
             }
@@ -585,18 +611,20 @@ export class Switcher {
     _next() {
         if (this._parent === null) this._manager.platform.dimBackground();
         this._stopClosing();
-        if (this._windows.length <= 1) {
+        if (this._windows.length <= 1 && !this._parent) {
             this._setCurrentIndex(0);
             this._updatePreviews(false, 1);
         } else {
             this.actor.set_reactive(false);
             if (this._parent && this._currentIndex === this._previews.length - 1) {
                 this._parent._next(false, 1);
+                if (this._windows.length <= 1) {
+                    this._removeSubSwitcher();
+                }
             } else {
                 this._previewNext();
             }
             this._showSubswitcher(Direction.TO_RIGHT);
-
             this.actor.set_reactive(true);
         }
         this._updateWindowTitle();
@@ -605,13 +633,16 @@ export class Switcher {
     _previous() {
         if (this._parent ===  null) this._manager.platform.dimBackground();
         this._stopClosing();
-        if (this._windows.length <= 1) {
+        if (this._windows.length <= 1 && !this._parent) {
             this._setCurrentIndex(0);
             this._updatePreviews(false, -1);
         } else {
             this.actor.set_reactive(false);
             if (this._parent && this._currentIndex === 0) {
                 this._parent._previous(false, -1);
+                if (this._windows.length <= 1) {
+                    this._removeSubSwitcher();
+                }
             } else {
                 this._previewPrevious();
             }
@@ -665,7 +696,12 @@ export class Switcher {
         }
     }
 
-    _getWindowTitle(index) {
+    /**
+     * Create a window title and icon for the given index.
+     * @param {number} index - The index of the window.
+     * @returns {void}
+     */
+    _createWindowTitleAndIconAtIndex(index) {
         let overlay_icon_size = this._settings.overlay_icon_size;
         let window_title = new St.Label({
             style_class: 'switcher-list',
@@ -1038,28 +1074,122 @@ export class Switcher {
 
     _windowDestroyed(wm, actor) {
         this._logger.debug('_windowDestroyed')
+        // The main switcher hides every window, but only lists the first one of
+        // each app in _windows, so _removeDestroyedWindow() can miss this actor.
+        const hiddenIndex = this._hiddenWindowActors.indexOf(actor);
+        if (hiddenIndex !== -1) {
+            this._hiddenWindowActors.splice(hiddenIndex, 1);
+        }
         this._removeDestroyedWindow(actor.meta_window);
     }
 
     removeSelectedWindow(window) {
         this._logger.debug('removeSelectedWindow')
-        window.delete(global.get_current_time());
         this._removeDestroyedWindow(window);
+        window.delete(global.get_current_time());
     }
 
     _checkDestroyed(window) {
         this._removeDestroyedWindow(window);
     }
 
+     /**
+     * The app this sub-switcher belonged to has no windows left. Remove the
+     * app from the parent switcher and bring the parent back to the foreground.
+     *
+     * @param {Shell.App|null} app the app this sub-switcher displayed
+     */
+     _removeSubSwitcher() {
+        const app = this._app;
+        this._logger.debug(`_removeSubSwitcher app: ${app ? app.get_name() : 'null'}`);
+        this._logger.debug(`_removeSubSwitcher stack: ${new Error().stack}`);
+        const parent = this._parent;
+        const appWindows = parent._appWindowsMap.get(app) || [];
+        // The parent lists one window of the app. It is replaced when that
+        // window is closed, but may not have been if it closed first.
+        const representative = appWindows.find(win => parent._windows.includes(win));
+
+        // Remove this sub-switcher from the parent before the parent updates,
+        // so that closing the parent does not destroy this switcher midway.
+        if (!representative) parent._appWindowsMap.delete(app);
+        
+        parent._subSwitchers.delete(app);
+     /*    if (representative !== undefined) {
+            parent._removeDestroyedWindow(representative);
+        } */
+
+        if (parent._toSubSwitcher === this)
+            parent._toSubSwitcher = null;
+        if (parent._fromSubSwitcher === this)
+            parent._fromSubSwitcher = null;
+        if (parent._closingSubSwitcher === this)
+            parent._closingSubSwitcher = null;
+
+        //this.destroy();
+
+        // The parent closed itself if that was its last app.
+        if (parent.isDestroyed() || parent._windows.length === 0)
+            return;
+
+        parent._fromIndex = parent._currentIndex;
+        parent._toIndex = parent._currentIndex;
+        // _updateSubSwitcher() divides by _toIndex - _fromIndex, so restore the
+        // parent directly instead of calling it.
+        parent._manager.platform.tween(parent.innerActor, {
+            scale_x: 1,
+            scale_y: 1,
+            scale_z: 1,
+            opacity: 255,
+            time: parent._settings.animation_time,
+            transition: parent._inBoundsTransition,
+        });
+        this._manager.platform.tween(parent.innerActor, {
+            x: 0,
+            time: parent._settings.animation_time,
+            transition: 'userChoice',
+        });
+        parent._removeBackgroundEffects();
+        parent._updateWindowTitle();
+        parent._updatePreviews(false);
+        this._manager.platform.tween(this.innerActor, {
+            x: 0,
+            y: 0,
+            time: this._settings.animation_time,
+            transition: 'userChoice',
+        });
+        this._manager.platform.tween(this.innerActor, {
+            scale_x: 0,
+            scale_y: 0,
+            scale_z: 0,
+            opacity: 0,
+            time: this._settings.animation_time,
+            transition: this._inBoundsTransition,
+            onComplete: () => {
+                this.destroy();
+            },
+        });
+        this._ungrabModal();
+    }
+
     _removeDestroyedWindow(window) {
-        this._logger.debug('_removeDestroyedWindow')
+        this._logger.debug(`_removeDestroyedWindow window: ${window.get_title()}`);
         const idx = this._windows.indexOf(window);
         this._logger.debug(`idx: ${idx}`);
         if (idx === -1) {
             this._logger.debug('window already removed.')
             return;
         }
-    
+
+        // Read this before the window can be disposed.
+        const app = this._parent !== null
+            ? this._parent._tracker.get_window_app(window)
+            : null;
+
+        // The parent shows this window for the app, and the app still has
+        // other windows. Show one of those instead of dropping the app.
+        if (this._isAppSwitcher && this._replaceRepresentativeWindow(window))
+            return;
+
         const preview = this._previews[idx];
         const windowActor = window.get_compositor_private();
         const hiddenWindowActorIndex = this._hiddenWindowActors.indexOf(windowActor);
@@ -1067,9 +1197,13 @@ export class Switcher {
         const icon = this._windowIconBoxes[idx];
 
         preview.startDestroying();
-        windowActor.connect('destroy', () => {
+        if (windowActor) {
+            windowActor.connect('destroy', () => {
+                preview.destroy();
+            });
+        } else {
             preview.destroy();
-        });
+        }
 
         this._windows.splice(idx, 1);
         this._previews.splice(idx, 1);
@@ -1094,12 +1228,74 @@ export class Switcher {
             this.previewActor.set_child_above_sibling(this._destroyingPreview, null);
         
         }
-        if (this._windows.length !== 0) {
+        if (this._windows.length >= 1) {
             this._updateWindowTitle();
-        } else {
+        }
+        if (this._parent !== null && this._windows.length === 0) {
+            this._logger.debug('no windows left, destroying self');
+            this._parent._replaceRepresentativeWindow(window);
+            this._removeSubSwitcher(app);
+        } else if (this._parent && this._windows.length === 1) {
+            this._parent._replaceRepresentativeWindow(window);
+            //this._removeSubSwitcher(app);
+        } else if (this._windows.length === 0) {
             this._activateWithoutSelection();
         }
-        return; 
+        return;
+    }
+
+    /**
+     * The window this app switcher shows for an app, and the app
+     * has other windows. Show another of them in the same slot.
+     *
+     * @param {Meta.Window} window the closed window
+     * @returns {boolean} whether the window was replaced
+     */
+    _replaceRepresentativeWindow(window) {
+        const app = this._tracker.get_window_app(window);
+        const appWindows = this._appWindowsMap.get(app);
+        const subSwitcher = this._subSwitchers.get(app);
+        if (!appWindows || !subSwitcher || subSwitcher.isDestroyed()) {
+            this._logger.debug('replaceRepresentativeWindow: no appWindows or subSwitcher or subSwitcher is destroyed');
+            return false;
+        }
+
+        // The sub-switcher may already have dropped the closed window.
+        const replacement = subSwitcher._windows.find(win => win !== window && appWindows.includes(win));
+        const replacementPreview = this._allPreviews.find(p => p.metaWin === replacement);
+        if (replacement === undefined || replacementPreview === undefined) {
+            this._logger.debug('replaceRepresentativeWindow: no replacement or replacementPreview');
+            return false;
+        }
+        const idx = this._windows.indexOf(window);
+        if (idx === -1) {
+            this._logger.debug('replaceRepresentativeWindow: window not found');
+            return false;
+        }
+        appWindows.splice(appWindows.indexOf(window), 1);
+        const oldPreview = this._previews[idx];
+        const windowActor = window.get_compositor_private();
+        oldPreview.startDestroying();
+        if (windowActor) windowActor.connect('destroy', () => oldPreview.destroy());
+        else oldPreview.destroy();
+        this._allPreviews.splice(this._allPreviews.indexOf(oldPreview), 1);
+        oldPreview.opacity = 0;
+
+        const oldTitle = this._windowTitles[idx];
+        const oldIcon = this._windowIconBoxes[idx];
+        this._animateClosedWindowTitle(oldTitle, this._settings.animation_time);
+        this._animateClosedIcon(oldIcon, this._settings.animation_time);
+
+        this._windows[idx] = replacement;
+        this._previews[idx] = replacementPreview;
+
+        this._addBackgroundEffectsToPreview(replacementPreview);
+        if (this._settings.icon_style === 'Attached') replacementPreview.addIcon(this._getRandomTime());
+        this._createWindowTitleAndIconAtIndex(idx);
+
+        this._updatePreviews(false, 0);
+        this._updateWindowTitle();
+        return true;
     }
 
     _activateWithoutSelection() {
@@ -1110,6 +1306,11 @@ export class Switcher {
             return;
         this._currentIndex = -1;
         if (this._parent !== null) {
+            // Without previews nothing would report that closing is done.
+            if (!this._parent._animatingClosed && this._previews.length > 0) {
+                this._parent._closingSubSwitcher = this;
+            }
+            this._parent._updateSubSwitcher();
             this._parent.animateClosed(CloseReason.NO_ACTIVATION);
         }
         this.animateClosed(CloseReason.ACTIVATE_SELECTED);
@@ -1126,6 +1327,10 @@ export class Switcher {
             if (reset_current_window_title) this._updateWindowTitle();
         }
         if (this._parent) {
+            if (!this._parent._animatingClosed) {
+                this._parent._closingSubSwitcher = this;
+                this._parent._windowToActivate = win ? win : null;
+            }
             this._parent.animateClosed(CloseReason.NO_ACTIVATION);
             for (let switcher of this._parent._subSwitchers.values()) {
                 if (this !== switcher) {
@@ -1178,6 +1383,10 @@ export class Switcher {
                     this._manager.activateSelectedWindow(win);
                 }
                 this.destroy();
+            } else if (this._parent._closingSubSwitcher === this) {
+                // The parent destroys its sub-switchers, including this one,
+                // so it has to wait for these previews to finish.
+                this._parent.destroy();
             }
         }
     }
@@ -1186,10 +1395,42 @@ export class Switcher {
         return this._destroyed;
     }
 
+    /**
+     * Fallback for when the closing animations did not destroy the switcher.
+     * A closing sub-switcher gets extra time to finish, but not forever: its
+     * animations can be cancelled (e.g. a window is closed meanwhile), and this
+     * switcher holds the modal grab until it is destroyed.
+     */
+    destroyAfterBackgroundFade() {
+        if (this._closingSubSwitcher === null) {
+            this._logger.debug("destroyAfterBackgroundFade: destroying switcher");
+            this.destroy();
+            return;
+        }
+        if (this._destroyTimeoutId !== 0) return;
+        this._destroyTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SUBSWITCHER_CLOSE_GRACE_PERIOD, () => {
+            this._destroyTimeoutId = 0;
+            this._logger.debug("destroyAfterBackgroundFade: sub-switcher did not finish, destroying switcher");
+            this.destroy();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     destroy() {
         if (this.isDestroyed()) {
             this._logger.log(`Switcher Already Destroyed`);
             return;
+        }
+
+        if (this._destroyTimeoutId !== 0) {
+            GLib.Source.remove(this._destroyTimeoutId);
+            this._destroyTimeoutId = 0;
+        }
+
+        const windowToActivate = this._windowToActivate;
+        this._windowToActivate = null;
+        if (windowToActivate) {
+            this._manager.activateSelectedWindow(windowToActivate);
         }
 
         this._logger.log(`Destroying Switcher`);
@@ -1245,8 +1486,9 @@ export class Switcher {
             }
         }
         this._hiddenWindowActors = null;
-
-        this._disablePerspectiveCorrection();
+        if (this._parent === null) {
+            this._disablePerspectiveCorrection();
+        }
         Main.uiGroup.remove_child(this.actor);
         this._destroyed = true;
         this._logger.decreaseIndent();
@@ -1317,7 +1559,10 @@ export class Switcher {
                     let metaWin = preview.metaWin;
 
                     let animation_time = this._getRandomTime();
-                    if (i === this._currentIndex) {
+                    // If the current index is -1, ensure some preview, the 0th one, is animated
+                    // for the full animation time to allow other animations to finish (like the 
+                    // overlay icons animating closed). 
+                    if (i === this._currentIndex || (i === 0 && this._currentIndex === -1)) {
                         animation_time = this._settings.animation_time;
                     }
                     preview.removeIcon(animation_time);
@@ -1432,7 +1677,8 @@ export class Switcher {
                     opacity: 0,
                     time: this._settings.animation_time,
                     transition: this._inBoundsTransition,
-                    onComplete: this.destroy.bind(this),
+                    // No onComplete: the sub-switcher that closed this one
+                    // destroys it once its own previews finish animating.
                 });
                 this._manager.platform.tween(this.actor, {
                     x: monitor.x,
