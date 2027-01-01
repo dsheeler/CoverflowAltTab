@@ -339,7 +339,6 @@ export class CoverflowSwitcher extends BaseSwitcher {
         previews.sort((a, b) => a[1] - b[1]);
         for (let item of previews) {
             let preview = item[2];
-            let i = item[0];
             let idx = item[1];
             let animation_time = this._getRandomTime();
             this._updatePreview(idx, preview, reorder_only, animation_time, direction);
