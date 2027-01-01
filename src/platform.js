@@ -631,8 +631,7 @@ export class PlatformGnomeShell extends AbstractPlatform {
             onComplete: () => {
                 this._setDashToDockVisibility(SwitcherVisibility.HIDDEN);
                 if (!switcher.isDestroyed()) {
-                    this._logger.debug("lightenBackground: destroying switcher");
-                    switcher.destroy();
+                    switcher.destroyAfterBackgroundFade();
                 }
             },
         });

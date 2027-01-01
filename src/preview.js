@@ -343,36 +343,13 @@ export const Preview = GObject.registerClass({
                         GObject.BindingFlags.DEFAULT);
                 }
             });
-        } else {
-            this._icon.removing = false;
-            if (this.switcher._iconScaleUpDown) {
-                let t = this._icon.get_transition('scale_x');
-                if (!t || t.get_interval().peek_final_value() !== scale) {
-                    this.switcher._manager.platform.tween(this._icon, {
-                        transition: 'easeInOutQuint',
-                        scale_x: scale,
-                        scale_y: scale,
-                        time: this.switcher._getRandomTime(),
-                    });
-                }
-            }
-            let t = this._applicationIconBox.get_transition('opacity');
-            if (!t || t.get_interval().peek_final_value() !== 255) {
-                this.switcher._manager.platform.tween(this._applicationIconBox, {
-                    opacity: 255,
-                    time: this.switcher._getRandomTime(),
-                    transition: 'easeInOutQuint',
-                });
-            }
         }
-
         if (this.switcher._settings.icon_has_shadow) {
             this._icon.add_style_class_name("icon-dropshadow");
         }
     }
 
-    
-    addMouseOverIcon(rescaleFactor = 0.25,placement = Graphene.Point({ x: 0.5, y: 0.5 })) {
+    addMouseOverIcon(rescaleFactor = 0.25,placement = new Graphene.Point({ x: 0.5, y: 0.5 })) {
         const target_size = this.switcher._settings.overlay_icon_size;
         let shortest_side_length = Math.min(this.width, this.height)
         let scale = rescaleFactor * target_size / Math.min(shortest_side_length, this._iconSize) / this.scale;

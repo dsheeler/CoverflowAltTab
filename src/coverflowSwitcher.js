@@ -41,7 +41,6 @@ export class CoverflowSwitcher extends BaseSwitcher {
     }
 
     _createPreviews() {
-        // TODO: Shouldn't monitor be set once per coverflow state?
         let monitor = this._updateActiveMonitor();
         let currentWorkspace = this._manager.workspace_manager.get_active_workspace();
 
@@ -118,7 +117,7 @@ export class CoverflowSwitcher extends BaseSwitcher {
     }
 
     _usingCarousel() {
-        return (this._settings.switcher_looping_method === "Carousel");
+        return (this._parent === null && this._settings.switcher_looping_method === "Carousel");
     }
 
     _previewNext() {
@@ -192,21 +191,21 @@ export class CoverflowSwitcher extends BaseSwitcher {
         };
 
         if (this._previews.length === 2 && index > 1) {
-            let xOffset_start = this._xOffsetLeft;
+            let xOffset_start = this._xOffsetLeft - this._settings.coverflow_window_offset_width;
+            let xOffset_end = this._previewsCenterPosition.x - preview.width / 2;
             let index_offset = index - 1;
             let progress = 1 - index_offset;
             let scale_start = preview.scale * 
                 Math.pow(this._settings.coverflow_preview_scaling_factor, pivot_index);
             let scale_end = preview.scale;
             scale = scale_start + progress * (scale_end - scale_start);
-            let translation_x_start = xOffset_start - 
+            let offest = xOffset_start + progress * (xOffset_end - xOffset_start);
+            let translation_x = offest - 
                 (this._previewsCenterPosition.x - preview.width / 2);
-            let translation_x_end = 0;
             let angle_start = side_angle;
             let angle_end = 0;
             let angle = angle_start + progress * (angle_end - angle_start);
-            tweenParams.translation_x = translation_x_start + progress * 
-                (translation_x_end - translation_x_start);
+            tweenParams.translation_x = translation_x;
             extraParams.rotation_angle_y = angle;
             tweenParams.time = 0;
             pivot_point = new Graphene.Point({ x: progress / 2, y: 0.5});
@@ -284,9 +283,6 @@ export class CoverflowSwitcher extends BaseSwitcher {
                 extraParams.rotation_angle_y = angle;
                 pivot_point = new Graphene.Point({ x: progress, y: 0.5});
                 tweenParams.pivot_point = pivot_point;
-            /*     tweenParams.scale_x = scale;
-                tweenParams.scale_y = scale;
-                tweenParams.scale_z = scale; */
             } else {
                 tweenParams.translation_x = (xOffset - (this._previewsCenterPosition.x
                 + preview.width / 2) + window_offset_width  * (index - pivot_index));
@@ -341,14 +337,11 @@ export class CoverflowSwitcher extends BaseSwitcher {
             previews.push([i, idx, preview]);
         }
         previews.sort((a, b) => a[1] - b[1]);
-        let zeroIndexPreview = null;
         for (let item of previews) {
             let preview = item[2];
-            let i = item[0];
             let idx = item[1];
             let animation_time = this._getRandomTime();
-            zeroIndexPreview = this._updatePreview(idx, zeroIndexPreview, 
-                preview, i, reorder_only, animation_time, direction);
+            this._updatePreview(idx, preview, reorder_only, animation_time, direction);
             this._manager.platform.tween(preview, {
                 opacity: ALPHA * 255,
                 time: this._settings.animation_time,
@@ -361,86 +354,84 @@ export class CoverflowSwitcher extends BaseSwitcher {
         this._raiseIcons();
     }
 
-    _updatePreview(idx, zeroIndexPreview, preview, i, reorder_only, animation_time, direction=null) {
+    _updatePreview(idx, preview, reorder_only, animation_time, direction=null) {
         const  side_angle = this._settings.coverflow_window_angle;
         let half_length = Math.floor(this._previews.length / 2);
         let pivot_index = (this._usingCarousel()) ?
          half_length : this._currentIndex;
-        if (this._usingCarousel() && idx === 0) {
-            zeroIndexPreview = preview;
-        }
+ 
         if (this._previews.length === 1) {
             this._animatePreviewToMid(preview, idx, this._settings.animation_time);
-            return zeroIndexPreview;
-        }
-        if (idx === pivot_index) {
             preview.makeTopLayer(this.previewActor);
-            for (let p of this._previews) {
-                if (p._entered) {
-                    p.makeTopLayer(this.previewActor);
-                }
-            }
-            if (!reorder_only) {
-                this._animatePreviewToMid(preview, idx, this._settings.animation_time);
-            }
-        } else if (idx < pivot_index) {
-            if (idx === 0) {
-                if (direction === 1) {
-                    preview.makeTopLayer(this.previewActor);
-                } else {
-                    preview.makeBottomLayer(this.previewActor);
-                }
-            } else {
+        } else {
+            if (idx === pivot_index) {
                 preview.makeTopLayer(this.previewActor);
-            }
-            for (let p of this._previews) {
-                if (p._entered) {
-                    p.makeTopLayer(this.previewActor);
+                for (let p of this._previews) {
+                    if (p._entered) {
+                        p.makeTopLayer(this.previewActor);
+                    }
                 }
-            }
-            if (!reorder_only) {
-                let final_angle = side_angle + this._getPerspectiveCorrectionAngle(0);
-                let progress = pivot_index - idx < 1 ? pivot_index - idx : 1;
-                let center_offset = (this._xOffsetLeft + this._xOffsetRight) / 2;
-                let xOffset = center_offset - preview.width / 2 - 
-                    progress * (center_offset - preview.width / 2 - this._xOffsetLeft)
-                this._animatePreviewToSide(preview, idx, xOffset, {
-                    rotation_angle_y: progress * final_angle,
-                    time: this.gestureInProgress ? 0 : animation_time,
-                    transition: 'userChoice',
-                });
-            }
-        } else /* idx >= pivot_index */ {
-            if (idx === this._previews.length - 1) {
-                if (direction === 1) {
-                    preview.makeBottomLayer(this.previewActor);
-                }
-            }
-            if (direction === null || direction === 0) {
-                preview.makeBottomLayer(this.previewActor);
-            }
-            for (let p of this._previews) {
-                if (p._entered) {
-                    p.makeTopLayer(this.previewActor);
-                }
-            }
-            if (!reorder_only) {
-                if (this._previews.length === 2 && idx >= 1) {
+                if (!reorder_only) {
                     this._animatePreviewToMid(preview, idx, this._settings.animation_time);
+                }
+            } else if (idx < pivot_index) {
+                if (idx === 0) {
+                    if (direction === 1) {
+                        preview.makeTopLayer(this.previewActor);
+                    } else {
+                        preview.makeBottomLayer(this.previewActor);
+                    }
                 } else {
-                    let final_angle = -side_angle + this._getPerspectiveCorrectionAngle(1);
-                    let progress = idx - pivot_index < 1 ? idx - pivot_index : 1;
+                    preview.makeTopLayer(this.previewActor);
+                }
+                for (let p of this._previews) {
+                    if (p._entered) {
+                        p.makeTopLayer(this.previewActor);
+                    }
+                }
+                if (!reorder_only) {
+                    let final_angle = side_angle + this._getPerspectiveCorrectionAngle(0);
+                    let progress = pivot_index - idx < 1 ? pivot_index - idx : 1;
                     let center_offset = (this._xOffsetLeft + this._xOffsetRight) / 2;
-                    let xOffset = center_offset + preview.width / 2 + progress * 
-                        (this._xOffsetRight - center_offset - preview.width / 2);
+                    let xOffset = center_offset - preview.width / 2 - 
+                        progress * (center_offset - preview.width / 2 - this._xOffsetLeft)
                     this._animatePreviewToSide(preview, idx, xOffset, {
                         rotation_angle_y: progress * final_angle,
                         time: this.gestureInProgress ? 0 : animation_time,
                         transition: 'userChoice',
                     });
                 }
+            } else /* idx >= pivot_index */ {
+                if (idx === this._previews.length - 1) {
+                    if (direction === 1) {
+                        preview.makeBottomLayer(this.previewActor);
+                    }
+                }
+                if (direction === null || direction === 0) {
+                    preview.makeBottomLayer(this.previewActor);
+                }
+                for (let p of this._previews) {
+                    if (p._entered) {
+                        p.makeTopLayer(this.previewActor);
+                    }
+                }
+                if (!reorder_only) {
+                    if (this._previews.length === 2 && idx > 1) {
+                        this._animatePreviewToMid(preview, idx, this._settings.animation_time);
+                    } else {
+                        let final_angle = -side_angle + this._getPerspectiveCorrectionAngle(1);
+                        let progress = idx - pivot_index < 1 ? idx - pivot_index : 1;
+                        let center_offset = (this._xOffsetLeft + this._xOffsetRight) / 2;
+                        let xOffset = center_offset + preview.width / 2 + progress * 
+                            (this._xOffsetRight - center_offset - preview.width / 2);
+                        this._animatePreviewToSide(preview, idx, xOffset, {
+                            rotation_angle_y: progress * final_angle,
+                            time: this.gestureInProgress ? 0 : animation_time,
+                            transition: 'userChoice',
+                        });
+                    }
+                }
             }
         }
-        return zeroIndexPreview;
     }
 };
