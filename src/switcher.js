@@ -82,6 +82,11 @@ export class Switcher {
         this._windowTitles = [];
         this._windowIconBoxes = [];
         this._toSubSwitcher = null;
+        // Set by a sub-switcher so its parent activates the picked window.
+        this._windowToActivate = null;
+        // The sub-switcher that closed this one and will destroy it when done.
+        this._closingSubSwitcher = null;
+        this._destroyTimeoutId = 0;
         this._fromSubSwitcher = null;
         this._grab = null;
         this._animatingClosed = false;
