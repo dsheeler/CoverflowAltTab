@@ -159,7 +159,7 @@ export class CoverflowSwitcher extends BaseSwitcher {
         this._updateActiveMonitor();
 
         let animation_time = this._settings.animation_time * 2 * (direction === Direction.TO_RIGHT ? ((index + 1) / this._previews.length) : (1 - index / this._previews.length));
-        this._updatePreview(index, zeroIndexPreview, preview, index, false, animation_time);
+        this._updatePreview(index, preview, false, animation_time);
         this._manager.platform.tween(preview, {
             transition: this._inBoundsTransition,
             opacity: ALPHA * 255,
